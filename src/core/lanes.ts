@@ -1,0 +1,120 @@
+import { join } from 'node:path';
+import type { ResolvedConfig } from '../config/load.js';
+import { gitReadonly } from '../git/git.js';
+import { PROVIDERS, type ProviderId } from '../config/schema.js';
+import { adquirirLock, liberarLock } from './locks.js';
+import { escreverAtomico, lerJson } from './state.js';
+
+export interface EstadoPista {
+  status: 'idle' | 'busy';
+  taskId: string | null;
+  since: string | null;
+  cooldownUntil: string | null;
+}
+
+export interface EstadoPistas {
+  version: 1;
+  lanes: Record<ProviderId, EstadoPista>;
+}
+
+const PISTA_LIVRE: EstadoPista = { status: 'idle', taskId: null, since: null, cooldownUntil: null };
+const NOME_LOCK = 'lanes';
+
+export function caminhoLanes(cfg: Pick<ResolvedConfig, 'stateDir'>): string {
+  return join(cfg.stateDir, 'lanes.json');
+}
+
+/** Lê lanes.json. Se não existir, todas as pistas estão livres. */
+export async function lerPistas(cfg: Pick<ResolvedConfig, 'stateDir'>): Promise<EstadoPistas> {
+  const lido = await lerJson<EstadoPistas>(caminhoLanes(cfg));
+  const base: EstadoPistas = { version: 1, lanes: { claude: { ...PISTA_LIVRE }, antigravity: { ...PISTA_LIVRE } } };
+  if (!lido?.lanes) return base;
+  for (const p of PROVIDERS) base.lanes[p] = { ...PISTA_LIVRE, ...lido.lanes[p] };
+  return base;
+}
+
+async function escreverPistas(cfg: Pick<ResolvedConfig, 'stateDir'>, estado: EstadoPistas): Promise<void> {
+  await escreverAtomico(caminhoLanes(cfg), JSON.stringify(estado, null, 2) + '\n');
+}
+
+/** Worktrees de uma pista, em todos os repos lógicos (01 §2). */
+export function worktreesDaPista(cfg: Pick<ResolvedConfig, 'repos'>, lane: ProviderId): Array<{ repo: string; path: string }> {
+  return Object.values(cfg.repos).map((r) => ({ repo: r.name, path: r.worktrees[lane] }));
+}
+
+export interface SituacaoWorktree {
+  repo: string;
+  path: string;
+  /** Alterações não commitadas (linhas do `git status --porcelain`). */
+  alteracoes: string[];
+  erro?: string;
+}
+
+/**
+ * Verifica as worktrees de uma pista com git somente leitura (D10: a pista exige worktree limpa).
+ * Nunca escreve nem altera nada.
+ */
+export async function verificarWorktrees(cfg: Pick<ResolvedConfig, 'repos'>, lane: ProviderId): Promise<SituacaoWorktree[]> {
+  const out: SituacaoWorktree[] = [];
+  for (const { repo, path } of worktreesDaPista(cfg, lane)) {
+    try {
+      const texto = await gitReadonly(path, ['status', '--porcelain']);
+      out.push({ repo, path, alteracoes: texto.split(/\r?\n/).filter((l) => l.trim() !== '') });
+    } catch (e) {
+      out.push({ repo, path, alteracoes: [], erro: (e as Error).message });
+    }
+  }
+  return out;
+}
+
+export type ResultadoOcupar = { ok: true; estado: EstadoPista } | { ok: false; motivo: string };
+
+/**
+ * Ocupa uma pista para uma tarefa. Recusa se estiver ocupada, em cooldown, se alguma worktree
+ * estiver suja ou inacessível. A atualização de lanes.json é feita sob o lock `lanes`.
+ */
+export async function ocuparPista(cfg: ResolvedConfig, lane: ProviderId, taskId: string): Promise<ResultadoOcupar> {
+  const lock = await adquirirLock(cfg.stateDir, NOME_LOCK, { taskId });
+  if (!lock.ok) return { ok: false, motivo: `estado das pistas em uso por outro processo (pid ${lock.dono.pid})` };
+  try {
+    const estado = await lerPistas(cfg);
+    const atual = estado.lanes[lane];
+    if (atual.status === 'busy') return { ok: false, motivo: `pista ${lane} ocupada pela tarefa ${atual.taskId}` };
+    if (atual.cooldownUntil && Date.parse(atual.cooldownUntil) > Date.now()) {
+      return { ok: false, motivo: `pista ${lane} em cooldown até ${atual.cooldownUntil}` };
+    }
+
+    const situacao = await verificarWorktrees(cfg, lane);
+    const problemas = situacao.filter((s) => s.erro || s.alteracoes.length > 0);
+    if (problemas.length > 0) {
+      const detalhe = problemas
+        .map((p) => (p.erro ? `${p.repo} (inacessível)` : `${p.repo} (${p.alteracoes.length} alteração(ões))`))
+        .join(', ');
+      return { ok: false, motivo: `worktree da pista ${lane} não está limpa: ${detalhe}` };
+    }
+
+    const novo: EstadoPista = { status: 'busy', taskId, since: new Date().toISOString(), cooldownUntil: atual.cooldownUntil };
+    estado.lanes[lane] = novo;
+    await escreverPistas(cfg, estado);
+    return { ok: true, estado: novo };
+  } finally {
+    await liberarLock(cfg.stateDir, NOME_LOCK, lock.lock.pid);
+  }
+}
+
+/**
+ * Libera a pista no lanes.json. NUNCA toca na worktree (as alterações ficam para o usuário revisar).
+ * Usado pelo `orchestra lane release` e para destravar após uma interrupção.
+ */
+export async function liberarPista(cfg: ResolvedConfig, lane: ProviderId): Promise<EstadoPista> {
+  const lock = await adquirirLock(cfg.stateDir, NOME_LOCK);
+  if (!lock.ok) throw new Error(`estado das pistas em uso por outro processo (pid ${lock.dono.pid})`);
+  try {
+    const estado = await lerPistas(cfg);
+    estado.lanes[lane] = { ...PISTA_LIVRE, cooldownUntil: estado.lanes[lane].cooldownUntil };
+    await escreverPistas(cfg, estado);
+    return estado.lanes[lane];
+  } finally {
+    await liberarLock(cfg.stateDir, NOME_LOCK, lock.lock.pid);
+  }
+}

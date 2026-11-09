@@ -35,11 +35,11 @@ describe('CLI orchestra (M1: stubs)', () => {
     expect(lane?.commands.map((c) => c.name()).sort()).toEqual(['release', 'status']);
   });
 
-  it('comando stub informa o marco e sai com código 1', async () => {
+  it('comando ainda stub (run, M7) informa o marco e sai com código 1', async () => {
     const escrita = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const program = createProgram().exitOverride();
-    await program.parseAsync(['node', 'orchestra', 'status']);
-    expect(escrita).toHaveBeenCalledWith(expect.stringContaining('previsto no marco M5'));
+    await program.parseAsync(['node', 'orchestra', 'run', 'qualquer tarefa']);
+    expect(escrita).toHaveBeenCalledWith(expect.stringContaining('previsto no marco M7'));
     expect(process.exitCode).toBe(1);
   });
 });

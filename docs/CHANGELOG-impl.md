@@ -180,4 +180,31 @@
 - Pendência 1 e 3: registradas no smoke (acima). Ponto (b) do isolamento em aberto.
 - Commit do M4: aguardando autorização.
 
-**Próximo:** M5 (estado, eventos e pistas). Não iniciado.
+## M5 — Estado, eventos e pistas (concluído)
+
+**Feito**
+- `src/core/state.ts`: escrita atômica (temporário + rename), `events.jsonl` append-only (linha incompleta é ignorada na leitura), criar/atualizar/listar tarefas, id no formato AAAAMMDD-HHmm-xxxx.
+- `src/core/locks.ts`: lock exclusivo (`wx`) com pid, taskId, since e ttl. Órfão = dono morto **ou** TTL vencido; órfão é removido e substituído. Não bloqueia: devolve o dono.
+- `src/core/lanes.ts`: `lanes.json` (busy/idle/cooldown). `ocuparPista` recusa pista ocupada, em cooldown ou com worktree suja/inacessível (D10), usando só `git status --porcelain` (somente leitura). A atualização do lanes.json é feita sob o lock `lanes`. `liberarPista` altera **só** o lanes.json.
+- `src/core/recovery.ts`: tarefa em estado ativo cujo processo morreu (ou sem pid) vira `needs_user` com motivo `interrupted`, evento `recovered_interrupted`. A pista **não** é liberada sozinha: fica ocupada até `orchestra lane release`.
+- `src/core/visao.ts` (textos em português): `status`, `lane status` (com situação de cada worktree), alerta de tarefa interrompida.
+- Comandos: `orchestra status [id] [--json]`, `orchestra lane status [pista]`, `orchestra lane release <pista>`, `orchestra logs <id> [--follow] [--raw]`. `status` recupera órfãos antes de mostrar.
+- Testes: 154 no total. Escrita atômica e eventos (inclusive linha cortada), tarefas, locks (disputa entre **dois processos reais** — exatamente um adquire —, órfão por pid morto, órfão por TTL, lock vivo não é órfão), pistas (suja não aceita, liberar não toca na worktree), recuperação após crash simulado (interrompida; pista ocupada até release; depois aceita nova tarefa), comandos em workspace temporário.
+
+**Verificado manualmente**
+- `status`, `lane status`, `lane release` pelo binário em workspace temporário, com mensagens em português.
+- `logs --follow` sai ao atingir estado final. **Não testado** o acompanhamento de tarefa ainda ativa (laço de espera), só o caminho final.
+
+**Decisões**
+- Locks são arquivos em `<stateDir>/locks/`; o lock do lanes.json é o nome `lanes`.
+- Recuperação roda em `status` e em `lane status`, por ser idempotente (só mexe em tarefa cujo processo morreu).
+- Lock corrompido é tratado como órfão (remove e recria). Risco residual: uma leitura concorrente no instante da escrita pode ver o arquivo vazio; mitigado por escrita curta e pelo lock do lanes.json. Anotado para revisão no M8.
+
+**Dependências**
+- `npm audit` apontou 7 vulnerabilidades moderadas (minimatch, ReDoS), na cadeia do `@typescript-eslint/typescript-estree`, só de desenvolvimento. Corrigido com `overrides` restrito a esse pacote (`minimatch@11.0.1`). Sem override global, porque o eslint usa minimatch 3. **Auditoria: 0 vulnerabilidades.**
+
+**Pendências**
+- Pendências 2 e 4: M6. Pendência 5: M9.
+- Acompanhamento de tarefa ativa (`logs --follow`): verificar no M7, quando houver tarefas em execução de verdade.
+
+**Próximo:** M6 (handoff, parsers e scope guard). Não iniciado; a parada está prevista aqui.
