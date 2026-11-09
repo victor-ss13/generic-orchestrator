@@ -106,4 +106,37 @@
 - Dos pendentes do M0, continuam: 1 e 3 no M3; 2 e 4 no M6; 5 no M9.
 - Publicação (ver seção anterior): `examples/genial-clin/` precisa ser removido ou generalizado antes de publicar.
 
-**Próximo:** M3 (processo e providers). Não iniciado.
+**Doctor no GenialClin (somente leitura, autorizado)**
+- Rodado com `orchestra doctor --workspace examples/genial-clin` (config de exemplo; nenhum arquivo criado no workspace).
+- Chamadas feitas: `--version` das CLIs, `git rev-parse --is-inside-work-tree` e `git status --porcelain` nas 8 worktrees de pista (`-claude` e `-antigravity` de backend, front, paciente e worker). Nenhuma chamada `claude -p` ou `agy -p`.
+- Resultado: 0 erros. Todas as worktrees existem e estão limpas. Binários: claude 2.1.319, agy 1.5.3, ambos `.exe` (sem shim).
+- Pastas sem sufixo: só existência verificada (D7); nenhuma leitura git.
+- Único aviso: `.orchestra/` ainda não existe (esperado; será criado na primeira execução).
+
+## M3 — Processo e providers (concluído, não commitado)
+
+**Feito**
+- `src/providers/process.ts`: spawn sem shell, stdin, timeout duro com árvore morta (`taskkill /T /F` no Windows; grupo de processos em POSIX), cancelamento por `AbortSignal`, arquivamento bruto de stdout/stderr em `rawDir`.
+- Shims `.cmd` (U11): `buildCommand` passa por `cmd.exe /d /s /c` com argumentos citados. Antes de executar, recusa argumentos com caracteres que o cmd interpreta (`" % ! ^ & | < >`), com erro `bad-input` explicando o motivo.
+- `src/providers/claude.ts`: `argsClaude` (prompt por stdin; `--model` explícito; `--permission-mode`; `--output-format json`; `--permission-prompts none`; isolamento), `ambienteClaude` (remove `ANTHROPIC_API_KEY`), `parseClaudeJson`, `classificarErroClaude` (auth, rate-limit, overloaded, timeout, bad-output, unknown).
+- `src/providers/agy.ts`: `argsAgy` (prompt por argv, com limite de 30 000 caracteres; `--mode`; `--print-timeout` abaixo do nosso timeout), `idModeloAgy` (esforço vira sufixo do ID, validado no M0), schema gravado em arquivo e passado por caminho (evita aspas em argv e funciona com shim), `classificarErroAgy` (timeout, auth, quota provisória, bad-output).
+- `src/providers/result.ts`: construção comum de `RunResult`. Cancelamento vira `unknown` com a mensagem "cancelada", não `bad-output`.
+- Fakes em `test/fake-cli/` (`fake-claude.mjs`, `fake-agy.mjs`) com formatos do M0 e cenários: ok, eco de stdin/args, schema, auth, rate-limit, timeout, quota (provisória), malformado, hang (com processo-neto).
+- Testes: 98 no total, incluindo integração com as CLIs falsas (sucesso, timeout com árvore morta, cancelamento, cota, auth, malformado, binário ausente, shim) e unidade com as fixtures reais do M0.
+- `scripts/smoke.mjs` (`npm run smoke`): opt-in; sem `ORCH_SMOKE=1` não faz nada. **Não executado.**
+
+**Critérios do M3 que ficaram pendentes de chamada real (aguardam autorização de cota)**
+- **Pendência 3 (isolamento de config/plugins):** a escolha `--setting-sources project,local` foi por análise. O experimento `npm run smoke -- isolamento` faz 2 chamadas `claude` (com e sem isolamento) e compara os hooks de `SessionStart` e o modelo padrão. Só então fica confirmado (ou se troca por outra opção).
+- **Pendência 1 (`--model` + `--effort`):** o código usa o ID completo (`gemini-3.8-flash-low`). O experimento `npm run smoke -- effort` faz 2 chamadas `agy`. **Limitação:** a saída do `agy` não informa o modelo usado; o experimento só prova aceitação e forma da resposta, não a equivalência exata.
+
+**Divergências do plano**
+- Schema do Claude por argv: falha com shim `.cmd` (`bad-input`). Com `.exe` (o caso real aqui), funciona. Documentado como limite de U11. Schema do agy passou a ir por arquivo, sem o problema.
+- Prompt do agy por argv: o shim `.cmd` recusa prompts com aspas ou `%`. O caso real (`agy.exe`) não tem esse limite. O plano B (prompt por arquivo) continua pendente para o caso de só haver shim.
+
+**Pendências**
+- Pendências 1 e 3 (acima): 4 chamadas reais no total (2 `claude` e 2 `agy`), aguardando sua autorização.
+- Pendências 2 e 4: M6. Pendência 5: M9 (`TODO(quota-real)`; o padrão de cota do agy é provisório e aparece nos fakes).
+- Plano B do prompt do agy por arquivo (baixa prioridade): só importa se a máquina tiver apenas shim `.cmd` do agy. Hoje o `agy.exe` é usado.
+- Commit do M3: autorizado e feito (ver histórico).
+
+**Próximo:** M4 (classificador e roteador). Não iniciado.
