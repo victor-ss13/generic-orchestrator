@@ -238,3 +238,48 @@
 - Prompt do agy por arquivo (plano B): continua de baixa prioridade, mas é **obrigatório** em ambiente só com shim `.cmd` (prompt multilinha não passa no cmd.exe). Orçamento de 24 mil caracteres já está implementado; o plano B não.
 
 **Próximo:** M7 (pipeline). Não iniciado: depende de confirmação de plano e autorização antes de execução real.
+
+## M7a — Motor do pipeline, só com CLIs falsas (concluído)
+
+Zero chamadas reais a `claude -p` / `agy -p`. O M7b (primeira execução real supervisionada) **não** foi iniciado.
+
+**Feito**
+- `core/pipeline.ts`: máquina de estados Planner → Developer → Reviewer → Tester com `maxIterations`, reprompt de formato (1x, `retries.badOutput`), reinício no Reviewer após mudança de código de produção, escalada na mesma ferramenta (esforço, depois tier), fallback de cota do tier 4, retentativas de `overloaded`/`timeout`/`bad-output`, persistência a cada transição (`stage`/`iteration` em `task.json` são a próxima etapa) e cancelamento por `AbortSignal` (`needs_user: interrupted`).
+- `core/run.ts`: `orchestra run` (`--tier`, `--authorize`, `--repos`, `--dry-run`, `--wait`) e `orchestra resume <id> [--wait]`. Opções inválidas = erro de uso (exit 1). Saída: 0 `done`; 2 `blocked`/`needs_user`/estacionada; 3 `failed`.
+- `core/summary.ts`: `summary.md` ao fim de qualquer execução (situação, rota final, `git diff --stat HEAD` e arquivos novos por repo, migrations dos DEV REPORTs, pendências, avisos de fallback/escalada/violação, relatórios finais, uso).
+- Locks de migration pelo PLANO: `planoIndicaMigration` (seção `impactoBd`) + `migrations:<repo>` para os repos da tarefa que estão em `schemaRepos`. Adquiridos após o Planner; tomados ⇒ `waiting_lock` (estacionada, ou espera com `--wait`). Corrigido um bug latente: o nome do lock com `:` criaria um fluxo alternativo do NTFS no Windows; o arquivo agora é `migrations_app.lock` (`nomeArquivoLock`).
+- Patch de segurança (`core/safety-patch.ts`): antes de CADA chamada de Planner/Reviewer (nas duas pistas) grava em `runs/<id>/safety/<iter-papel-seq>/` o `git diff --binary HEAD`, cópia dos não rastreados de até 1 MiB (teto total 32 MiB), lista dos grandes, `manifest.json` e `RESTAURAR.md` (passos manuais). Falha ao salvar ⇒ a chamada não é feita (`needs_user: safety_patch_failed`). Violação ⇒ `needs_user: scope_violation` com o caminho do patch no evento, na mensagem final e no `summary.md`; nada é desfeito.
+- Hardening do Claude: `caminhoParaRegra` normaliza barras, `.`/`..`, barra final e caixa da unidade para `//c/caminho` (nunca `//C:/`); caminho relativo é erro. Papéis somente leitura levam `--permission-mode plan` E `--disallowedTools` juntos; todos levam `--settings` com `deny` do sufixo oposto e dos checkouts sem sufixo não autorizados. Defesa em profundidade: a barreira real é o scope guard.
+- `orchestra logs --follow`: lógica extraída para `core/logs.ts` (`acompanharLogs`); acompanha tarefa ativa, não perde o evento final, termina em estado final ou estacionado e responde a Ctrl+C. `--raw` agora lê `iter-NN/raw/`.
+- Git somente leitura (lista branca de vetores exatos), novos: `diff --stat HEAD`, `diff --binary HEAD`, `ls-files --others --exclude-standard -z`; `gitReadonlyBuffer` devolve bytes (o patch binário não pode passar por UTF-8).
+- Handoff: `iterRecentes` (rótulo da iteração de cada relatório; o Reviewer lê o DEV REPORT da própria iteração), `repos` (só as worktrees dos repos da tarefa em "Pastas permitidas"), `correcao` (reprompt) e sufixo do arquivo de reprompt.
+- CLIs falsas por roteiro: `ORCH_FAKE_SCRIPT` (JSON por papel; a N-ésima chamada usa o N-ésimo passo; texto, estrutura, escritas de arquivo, erros `quota`/`rate-limit`/`auth`/`overloaded`/`malformado`/`exit`, atraso) com registro de chamadas (`.calls.jsonl`) para os testes conferirem modelo, modo e hardening. `ORCH_FAKE_SCENARIO` continua valendo para os testes do M3.
+- Testes: 301 no total (98 novos). Pipeline de ponta a ponta (`test/integration/pipeline.test.ts`, 38 cenários), patch de segurança, `logs --follow`, CLI e unidades (`m7-units`). A suíte leva ~95 s (cada chamada falsa é um processo node); o arquivo do pipeline define timeout de 90 s por teste.
+
+**Critérios de aceite (todos com CLIs falsas)**
+(a) aprovado de primeira · (b) rejeita 2x e aprova · (c) Tester falha por produção, volta ao Developer, reinicia no Reviewer (e o caso inverso, só teste: Reviewer pulado) · (d) 5 iterações = `blocked: max_iterations` · (e) violação de escopo = `needs_user: scope_violation` com patch salvo e caminho informado (pistas claude e antigravity; Planner, Reviewer e Tester) · (f) cota no tier 4 = Claude Sonnet com o plano reaproveitado (e pista do Claude ocupada = `waiting_lane`, depois `resume`) · (g) `--authorize` só no handoff da tarefa e fora do `deny` · (h) escalada de esforço e de tier na mesma ferramenta (agy 3→high→4; claude 2→5→6; topo da escada) · (i) `resume` do estágio salvo (por Ctrl+C e por processo morto) · (j) `--dry-run` sem nenhuma chamada (providers que lançam erro se chamados) · (k) `--repos` sobrescreve a classificação · (l) lock pelo plano, não pela classificação, e `waiting_lock` · (m) `logs --follow`.
+`npm run typecheck`, `lint`, `build`, `test` verdes; `npm audit`: 0 vulnerabilidades. Nada foi escrito dentro de repositório gerenciado (os testes conferem o `git status` das worktrees e do checkout compartilhado).
+
+**Decisões e desvios (para revisão)**
+- **Dry-run não chama o classificador** (é uma chamada de `agy`). Usa `--tier` ou `routing.defaultTier` e registra isso. A doc dizia só "classifica e roteia sem executar".
+- **Só `done` libera a pista.** `blocked`/`needs_user`/`failed` a mantêm com a tarefa (o trabalho está na worktree; o D10 já impediria outra tarefa). `resume` reaproveita a pista; `lane release` a libera.
+- **Tarefa estacionada** (`waiting_lane`/`waiting_lock` com pid nulo) não é tratada como interrompida pela recuperação do M5 e encerra o `logs --follow`. Novo estado `waiting_lock`.
+- **Reviewer pulado** só quando a aprovação anterior vale e o Developer não mudou produção (a regra "reinicia no Reviewer" da doc, lida nos dois sentidos).
+- **Escalada**: depois que a iteração `n ≥ escalateAfterIteration` falha, cada iteração seguinte sobe um degrau (esforço, depois tier). Depois de um fallback, degraus idênticos ao modelo atual são pulados (o tier 5 é o mesmo Sonnet).
+- **Fallback**: reinicia no Developer; a numeração de iterações continua (o limite de 5 vale para a tarefa toda) e os relatórios anteriores não entram nos handoffs (`baseRelatorios`). A worktree do Antigravity fica intocada e a pista antigravity é liberada no `lanes.json` (a worktree continua suja, e o D10 a recusa até o usuário limpar). **Não define cooldown** (M9).
+- Pastas sem sufixo **autorizadas** entram no scope guard (só `commit`); as não autorizadas continuam fora (D7 estrito, como no M6).
+- O patch de segurança cobre as worktrees da própria pista (não as pastas autorizadas) e é salvo por tentativa (inclui reprompts e retentativas).
+- Papéis com escrita (Developer/Tester) não têm patch: a worktree é o trabalho em curso. Violação do Tester (`tester_producao`) não tem restauração automática.
+- `resume` depois de `scope_violation` segue do estágio salvo sem reavaliar a violação anterior (o baseline do scope guard é refeito por chamada). Fica a cargo de quem retoma.
+- Os testes injetam os providers com `node fake-*.mjs`; o shim `.cmd` não passa prompts multilinha (limite conhecido do U11), então o pipeline com CLIs falsas NÃO exercita o caminho de shim.
+- A cota continua com o padrão provisório do agy (pendência 5): os testes de fallback usam o cenário simulado.
+
+**Pendências (estado)**
+- (5) Cota real do `agy`: M9, sem mudança (`TODO(quota-real)`).
+- (6) Locks pelo plano e `--repos`: **resolvida no M7a**. (7) `logs --follow`: **resolvida** (testada com tarefa ativa).
+- (8) Leitura concorrente do lock: M8, sem mudança. (O lock de migrations tem TTL de 12 h; o dono morto já o torna órfão.)
+- (9) Override do minimatch: rever quando o `@typescript-eslint` atualizar (sem mudança).
+- Plano B do prompt do agy por arquivo: continua obrigatório só em ambiente com shim `.cmd`.
+- (10) **Política de retenção do patch de segurança** (M10): hoje nada é apagado; cada chamada somente leitura gera um patch (até ~32 MiB de cópias). Decidir a limpeza (por idade ou ao `done`).
+- Novas: cooldown de pista após cota (M9); `resume` sem confirmação após violação (avaliar `--force`/confirmação no M10); `lane release` não avisa se a tarefa dona tem locks/patches (M10).
+- Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00` (sem mudança).

@@ -3,6 +3,7 @@
 // Roteiro: variável ORCH_FAKE_SCENARIO (padrão: ok). Formatos copiados das saídas reais do M0.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { aplicarEscritas, aplicarPasso, esperar, proximoPasso } from './roteiro.mjs';
 
 const args = process.argv.slice(2);
 const cenario = process.env.ORCH_FAKE_SCENARIO ?? 'ok';
@@ -35,6 +36,36 @@ function emitir(obj, codigo = 0) {
 }
 
 const base = { duration_api_ms: 1, stop_reason: 'end_turn', total_cost_usd: 0, permission_denials: [] };
+
+// Roteiro (M7a): ORCH_FAKE_SCRIPT tem prioridade sobre ORCH_FAKE_SCENARIO. Ver roteiro.mjs.
+if (process.env.ORCH_FAKE_SCRIPT) {
+  const passo = proximoPasso('claude', args, stdin);
+  if (passo.passo.delayMs) await esperar(passo.passo.delayMs);
+  aplicarEscritas(passo); // o agente pode ter escrito antes de falhar
+  const erro = passo.passo.error;
+  if (erro === 'auth') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login', terminal_reason: 'api_error' }, 1);
+  if (erro === 'rate-limit') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit · resets 3pm", terminal_reason: 'api_error' }, 1);
+  if (erro === 'overloaded') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: 'API Error: overloaded_error', terminal_reason: 'api_error' }, 1);
+  if (erro === 'malformado') {
+    process.stdout.write('isto não é json\n');
+    process.exit(0);
+  }
+  if (erro === 'exit') {
+    process.stderr.write('falha inesperada\n');
+    process.exit(2);
+  }
+  const texto = aplicarPasso(passo);
+  emitir({
+    ...base,
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: texto,
+    ...(passo.passo.structured !== undefined ? { structured_output: passo.passo.structured } : {}),
+    total_cost_usd: passo.passo.costUsd ?? 0,
+    modelUsage: { [modelo]: {} },
+  });
+}
 
 switch (cenario) {
   case 'ok':

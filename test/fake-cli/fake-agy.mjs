@@ -4,6 +4,7 @@
 // O cenário `quota` é PROVISÓRIO (pendência 5): a mensagem real de cota ainda não foi observada.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { aplicarEscritas, aplicarPasso, esperar, proximoPasso } from './roteiro.mjs';
 
 const args = process.argv.slice(2);
 const cenario = process.env.ORCH_FAKE_SCENARIO ?? 'ok';
@@ -26,6 +27,34 @@ function emitir(obj, codigo = 0, stderr = '') {
 }
 
 const base = { conversation_id: 'fake-conv', duration_seconds: 0.1, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 } };
+
+// Roteiro (M7a): ORCH_FAKE_SCRIPT tem prioridade sobre ORCH_FAKE_SCENARIO. Ver roteiro.mjs.
+if (process.env.ORCH_FAKE_SCRIPT) {
+  const passo = proximoPasso('antigravity', args, prompt);
+  if (passo.passo.delayMs) await esperar(passo.passo.delayMs);
+  aplicarEscritas(passo); // o agente pode ter escrito antes de falhar
+  const erro = passo.passo.error;
+  // 'quota' é PROVISÓRIO (pendência 5), igual ao cenário quota abaixo.
+  if (erro === 'quota') {
+    emitir(
+      { ...base, status: 'ERROR', response: '', error: 'RESOURCE_EXHAUSTED: quota exceeded for this plan' },
+      1,
+      'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED: quota exceeded","status":"RESOURCE_EXHAUSTED","retryable":false}',
+    );
+  }
+  if (erro === 'auth') emitir({ ...base, status: 'ERROR', response: '', error: 'unauthenticated' }, 1, 'AGY_ERROR: {"short_error":"unauthenticated","status":"UNAUTHENTICATED","retryable":false}');
+  if (erro === 'malformado') {
+    process.stdout.write('texto puro, sem json\n');
+    process.exit(0);
+  }
+  const texto = aplicarPasso(passo);
+  emitir({
+    ...base,
+    status: 'SUCCESS',
+    response: texto,
+    ...(passo.passo.structured !== undefined ? { structured_output: passo.passo.structured } : {}),
+  });
+}
 
 switch (cenario) {
   case 'ok':

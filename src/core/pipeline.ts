@@ -1,0 +1,848 @@
+import { readFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import type { ResolvedConfig } from '../config/load.js';
+import type { ProviderId } from '../config/schema.js';
+import type { Provider, RunResult } from '../providers/provider.js';
+import { ferramentasNegadasDoPapel } from '../providers/hardening.js';
+import { gravarHandoff, HandoffGrandeDemais, montarHandoff, type PapelPipeline } from './handoff.js';
+import { adquirirLock, liberarLock } from './locks.js';
+import { lerPistas, liberarPista, ocuparPista } from './lanes.js';
+import {
+  cortarPlano,
+  extrairPlano,
+  inconsistenciaAprovacao,
+  parseDevReport,
+  parseFindings,
+  parseStatus,
+  planoIndicaMigration,
+  type DevReport,
+} from './parsers.js';
+import { proximoDegrau, resolverRota, rotaDeFallback, type Rota } from './router.js';
+import { ROTULOS } from './rotulos.js';
+import { salvarPatchDeSeguranca } from './safety-patch.js';
+import {
+  avaliarEstagio,
+  diffSnapshot,
+  ehArquivoDeTeste,
+  planejarMonitoramento,
+  tirarSnapshots,
+  type Violacao,
+} from './scope-guard.js';
+import {
+  atualizarTarefa,
+  escreverAtomico,
+  lerTarefa,
+  pastaTarefa,
+  registrarEvento,
+  type EstadoTarefa,
+  type EtapaPipeline,
+  type RotaTarefa,
+  type Tarefa,
+} from './state.js';
+import { escreverResumo } from './summary.js';
+
+/** TTL dos locks de recurso de uma tarefa: o dono morto já os torna órfãos; o TTL só cobre pids reaproveitados. */
+const TTL_LOCK_RECURSO_MS = 12 * 60 * 60 * 1000;
+
+export interface DepsPipeline {
+  providers: Record<ProviderId, Provider>;
+  /** Cancelamento (Ctrl+C): vira `needs_user: interrupted`, sem perder o estágio. */
+  signal?: AbortSignal;
+  /** Espera injetável (testes passam uma função imediata). */
+  esperar?: (ms: number) => Promise<void>;
+  /** Intervalo de checagem de pista/lock em `--wait`. */
+  intervaloEsperaMs?: number;
+  /** Backoff entre tentativas de erro transitório (overloaded). */
+  backoffMs?: (tentativa: number) => number;
+}
+
+export interface Desfecho {
+  status: EstadoTarefa;
+  motivo: string | null;
+  detalhe?: string;
+}
+
+const STATUS_DA_ETAPA: Record<EtapaPipeline, EstadoTarefa> = {
+  planner: 'planning',
+  developer: 'developing',
+  reviewer: 'reviewing',
+  tester: 'testing',
+};
+
+const MODO_DO_PAPEL = { planner: 'plan', reviewer: 'plan', developer: 'edit', tester: 'edit' } as const;
+const SOMENTE_LEITURA: ReadonlySet<PapelPipeline> = new Set<PapelPipeline>(['planner', 'reviewer']);
+
+const NN = (n: number): string => String(n).padStart(2, '0');
+
+export function esperarPadrao(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const t = setTimeout(done, ms);
+    function done(): void {
+      clearTimeout(t);
+      signal?.removeEventListener('abort', done);
+      resolve();
+    }
+    signal?.addEventListener('abort', done, { once: true });
+  });
+}
+
+/** Rota persistida a partir da rota do roteador. */
+export function rotaParaTarefa(r: Rota, fallbackUsed = false): RotaTarefa {
+  return { tier: r.tier, provider: r.provider, model: r.model, effort: r.effort, lane: r.lane, fallbackUsed };
+}
+
+function paraRota(r: RotaTarefa): Rota {
+  return { tier: r.tier, provider: r.provider, model: r.model, effort: (r.effort as Rota['effort']) ?? null, lane: r.lane };
+}
+
+/** Texto a partir do rótulo (inclui a linha de status que vem depois dele). Sem rótulo: o texto todo. */
+export function desdeRotulo(texto: string, rotulo: string): string {
+  const linhas = texto.split(/\r?\n/);
+  let dentro = false;
+  for (let i = 0; i < linhas.length; i++) {
+    if (/^\s*```/.test(linhas[i]!)) dentro = !dentro;
+    if (!dentro && linhas[i]!.trim().startsWith(rotulo)) return linhas.slice(i).join('\n').trim() + '\n';
+  }
+  return texto.trim() + '\n';
+}
+
+type TipoRelatorio = 'dev' | 'review' | 'test';
+
+class Pipeline {
+  constructor(
+    readonly cfg: ResolvedConfig,
+    readonly taskId: string,
+    readonly deps: DepsPipeline,
+  ) {}
+
+  // ---------------------------------------------------------------- estado
+
+  async ler(): Promise<Tarefa> {
+    const t = await lerTarefa(this.cfg.stateDir, this.taskId);
+    if (!t) throw new Error(`tarefa ${this.taskId} não encontrada`);
+    return t;
+  }
+
+  async persistir(patch: Partial<Omit<Tarefa, 'id' | 'createdAt'>>, evento?: { event: string; [k: string]: unknown }): Promise<Tarefa> {
+    const t = await atualizarTarefa(this.cfg.stateDir, this.taskId, patch);
+    if (evento) await registrarEvento(this.cfg.stateDir, this.taskId, evento);
+    return t;
+  }
+
+  evento(event: string, campos: Record<string, unknown> = {}): Promise<unknown> {
+    return registrarEvento(this.cfg.stateDir, this.taskId, { event, ...campos });
+  }
+
+  esperar(ms: number): Promise<void> {
+    return this.deps.esperar ? this.deps.esperar(ms) : esperarPadrao(ms, this.deps.signal);
+  }
+
+  get interrompido(): boolean {
+    return this.deps.signal?.aborted === true;
+  }
+
+  private dirTarefa(): string {
+    return pastaTarefa(this.cfg.stateDir, this.taskId);
+  }
+
+  private dirIter(n: number): string {
+    return join(this.dirTarefa(), `iter-${NN(n)}`);
+  }
+
+  // ---------------------------------------------------------------- relatórios
+
+  async lerRelatorio(tipo: TipoRelatorio, n: number): Promise<string | undefined> {
+    try {
+      return await readFile(join(this.dirIter(n), `${tipo}-report.md`), 'utf8');
+    } catch {
+      return undefined;
+    }
+  }
+
+  async ultimoRelatorio(tipo: TipoRelatorio, ate: number, base: number): Promise<{ iter: number; texto: string } | undefined> {
+    for (let n = ate; n >= Math.max(1, base); n--) {
+      const texto = await this.lerRelatorio(tipo, n);
+      if (texto !== undefined) return { iter: n, texto };
+    }
+    return undefined;
+  }
+
+  async lerPlano(): Promise<string | undefined> {
+    try {
+      return await readFile(join(this.dirTarefa(), 'plan.md'), 'utf8');
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Relatórios recentes (e antigos) que entram no handoff de um papel nesta iteração. */
+  async coletarRelatorios(t: Tarefa, papel: PapelPipeline, n: number) {
+    const base = t.baseRelatorios ?? 1;
+    const escolhidos: Partial<Record<TipoRelatorio, { iter: number; texto: string }>> = {};
+    if (papel === 'developer') {
+      const [d, r, te] = await Promise.all([
+        this.ultimoRelatorio('dev', n - 1, base),
+        this.ultimoRelatorio('review', n - 1, base),
+        this.ultimoRelatorio('test', n - 1, base),
+      ]);
+      if (d) escolhidos.dev = d;
+      if (r) escolhidos.review = r;
+      if (te) escolhidos.test = te;
+    } else if (papel === 'reviewer') {
+      const [d, r, te] = await Promise.all([
+        this.ultimoRelatorio('dev', n, base),
+        this.ultimoRelatorio('review', n - 1, base),
+        this.ultimoRelatorio('test', n - 1, base),
+      ]);
+      if (d) escolhidos.dev = d;
+      if (r) escolhidos.review = r;
+      if (te) escolhidos.test = te;
+    } else if (papel === 'tester') {
+      const [d, r, te] = await Promise.all([
+        this.ultimoRelatorio('dev', n, base),
+        this.ultimoRelatorio('review', n, base),
+        this.ultimoRelatorio('test', n - 1, base),
+      ]);
+      if (d) escolhidos.dev = d;
+      if (r) escolhidos.review = r;
+      if (te) escolhidos.test = te;
+    }
+
+    const recentes: { dev?: string; review?: string; test?: string } = {};
+    const iterRecentes: { dev?: number; review?: number; test?: number } = {};
+    for (const tipo of ['dev', 'review', 'test'] as const) {
+      const e = escolhidos[tipo];
+      if (e) {
+        recentes[tipo] = e.texto;
+        iterRecentes[tipo] = e.iter;
+      }
+    }
+
+    const antigos: string[] = [];
+    for (let i = Math.max(1, base); i < n; i++) {
+      for (const tipo of ['dev', 'review', 'test'] as const) {
+        if (escolhidos[tipo]?.iter === i) continue;
+        const texto = await this.lerRelatorio(tipo, i);
+        if (texto) antigos.push(`  [iter-${NN(i)} ${tipo}-report]\n${texto}`);
+      }
+    }
+    return { recentes, iterRecentes, antigos };
+  }
+
+  // ---------------------------------------------------------------- chamada de papel
+
+  /** Pastas que o papel não pode tocar, para as regras `deny` do Claude (defesa em profundidade). */
+  negarCaminhos(t: Tarefa): string[] {
+    const lane = t.route!.lane;
+    const oposta: ProviderId = lane === 'claude' ? 'antigravity' : 'claude';
+    const autorizados = t.authorizations ?? [];
+    const out: string[] = [];
+    for (const repo of Object.values(this.cfg.repos)) {
+      if (this.cfg.access.forbidOppositeSuffix) out.push(repo.worktrees[oposta]);
+      if (this.cfg.access.sharedRequiresAuthorization && !autorizados.includes(repo.name)) out.push(repo.shared);
+    }
+    return out;
+  }
+
+  /**
+   * Uma chamada de papel, com tudo em volta: patch de segurança (papéis somente leitura), snapshots,
+   * retentativas de erro transitório, scope guard e contabilidade de uso. Não interpreta a resposta.
+   */
+  async chamar(args: {
+    t: Tarefa;
+    papel: PapelPipeline;
+    iter: number;
+    prompt: string;
+    rawName: string;
+  }): Promise<ResultadoChamada> {
+    const { papel, iter } = args;
+    let t = args.t;
+    const rota = t.route!;
+    const provider = this.deps.providers[rota.provider];
+    const monitorados = planejarMonitoramento(this.cfg, rota.lane, t.authorizations ?? [], {});
+    const dirs = monitorados.map((m) => m.dir);
+    const timeoutMs = this.cfg.timeouts[`${papel}Ms` as const];
+    const arquivos = new Set<string>();
+    let tentativa = 0;
+    const retentativas = { overloaded: 0, timeout: 0, badOutput: 0 };
+
+    for (;;) {
+      if (this.interrompido) return { tipo: 'interrompido' };
+
+      // Patch de segurança ANTES de cada chamada de papel somente leitura (o modo plan do agy não impede escrita).
+      if (SOMENTE_LEITURA.has(papel)) {
+        t = await this.ler();
+        const prefixoPatch = `iter-${NN(iter)}-${papel}-`;
+        const seq = (t.safetyPatches ?? []).filter((d) => basename(d).startsWith(prefixoPatch)).length + 1;
+        const salvo = await salvarPatchDeSeguranca({
+          stateDir: this.cfg.stateDir,
+          taskId: this.taskId,
+          nome: `iter-${NN(iter)}-${papel}-${NN(seq)}`,
+          pastas: monitorados.filter((m) => m.tipo === 'propria_pista').map((m) => ({ repo: m.repo, dir: m.dir })),
+        });
+        t = await this.persistir(
+          { safetyPatches: [...(t.safetyPatches ?? []), salvo.dir] },
+          { event: 'safety_patch_saved', role: papel, iter, dir: salvo.dir, falhou: salvo.falhou },
+        );
+        if (salvo.falhou) {
+          const erros = salvo.manifesto.repos.filter((r) => r.erro).map((r) => `${r.repo}: ${r.erro}`);
+          return {
+            tipo: 'fim',
+            desfecho: { status: 'needs_user', motivo: 'safety_patch_failed', detalhe: `não foi possível salvar o patch de segurança (${erros.join('; ')}); a chamada não foi feita` },
+          };
+        }
+      }
+
+      if (!SOMENTE_LEITURA.has(papel) && !t.trabalhoIniciado) t = await this.persistir({ trabalhoIniciado: true });
+      const antes = await tirarSnapshots(dirs);
+      await this.evento('role_started', { role: papel, iter, tier: rota.tier, provider: rota.provider, model: rota.model, effort: rota.effort, tentativa });
+      const nomeRaw = tentativa === 0 ? args.rawName : `${args.rawName}-t${tentativa}`;
+      const resultado: RunResult = await provider.run({
+        model: rota.model,
+        effort: rota.effort,
+        role: papel,
+        prompt: args.prompt,
+        cwd: this.cfg.agentCwd,
+        mode: MODO_DO_PAPEL[papel],
+        timeoutMs,
+        negarCaminhos: this.negarCaminhos(t),
+        ferramentasNegadas: ferramentasNegadasDoPapel(papel),
+        rawDir: join(this.dirIter(iter), 'raw'),
+        rawName: nomeRaw,
+        ...(this.deps.signal ? { signal: this.deps.signal } : {}),
+      });
+      tentativa++;
+
+      // Uso: contado mesmo em falha (a chamada consumiu cota).
+      const atual = await this.ler();
+      t = await this.persistir({
+        usage: { calls: (atual.usage?.calls ?? 0) + 1, costUsd: (atual.usage?.costUsd ?? 0) + (resultado.usage?.costUsd ?? 0) },
+      });
+      await this.evento('role_finished', {
+        role: papel,
+        iter,
+        ok: resultado.ok,
+        durationMs: resultado.durationMs,
+        ...(resultado.error ? { erro: resultado.error.kind, mensagem: resultado.error.message } : {}),
+      });
+
+      // Scope guard: sempre, inclusive depois de falha (o agente pode ter escrito antes de cair).
+      const depois = await tirarSnapshots(dirs);
+      const violacoes = avaliarEstagio({ papel, monitorados, antes, depois, testPathGlobs: this.cfg.testPathGlobs });
+      for (const m of monitorados) {
+        const a = antes.get(m.dir);
+        const d = depois.get(m.dir);
+        if (a && d) for (const f of diffSnapshot(a, d).arquivos) arquivos.add(`${m.repo}:${f}`);
+      }
+      if (violacoes.length > 0) return { tipo: 'violacao', violacoes, resultado };
+
+      if (this.interrompido) return { tipo: 'interrompido' };
+
+      if (resultado.ok) {
+        return { tipo: 'ok', resultado, arquivos: [...arquivos], producao: this.arquivosDeProducao(arquivos) };
+      }
+
+      // Erros transitórios: retentativa com limite (retries da config). Demais: quem chamou decide.
+      const kind = resultado.error?.kind;
+      if (kind === 'overloaded' && retentativas.overloaded < this.cfg.retries.overloaded) {
+        retentativas.overloaded++;
+        await this.evento('retry', { role: papel, iter, motivo: 'overloaded', n: retentativas.overloaded });
+        await this.esperar(this.deps.backoffMs ? this.deps.backoffMs(retentativas.overloaded) : 1000 * 2 ** retentativas.overloaded);
+        continue;
+      }
+      if (kind === 'timeout' && retentativas.timeout < this.cfg.retries.timeout) {
+        retentativas.timeout++;
+        await this.evento('retry', { role: papel, iter, motivo: 'timeout', n: retentativas.timeout });
+        continue;
+      }
+      if (kind === 'bad-output' && retentativas.badOutput < this.cfg.retries.badOutput) {
+        retentativas.badOutput++;
+        await this.evento('retry', { role: papel, iter, motivo: 'bad-output', n: retentativas.badOutput });
+        continue;
+      }
+      return { tipo: 'erro', resultado };
+    }
+  }
+
+  /** Arquivos alterados (`repo:caminho`) que não são de teste: mudança de código de produção. */
+  private arquivosDeProducao(arquivos: Set<string>): string[] {
+    return [...arquivos].filter((a) => !ehArquivoDeTeste(a.slice(a.indexOf(':') + 1), this.cfg.testPathGlobs));
+  }
+
+  /**
+   * Chama o papel e valida o formato da resposta; formato inválido gera reprompt (retries.badOutput vezes).
+   * `montar` recebe a correção (texto do que estava errado) e devolve o handoff.
+   */
+  async chamarComFormato<V>(args: {
+    t: Tarefa;
+    papel: PapelPipeline;
+    iter: number;
+    montar: (correcao?: string) => string;
+    validar: (texto: string) => { ok: true; valor: V } | { ok: false; motivo: string };
+  }): Promise<PassoFormato<V>> {
+    let correcao: string | undefined;
+    let t = args.t;
+    const arquivos = new Set<string>();
+    for (let n = 0; n <= this.cfg.retries.badOutput; n++) {
+      let prompt: string;
+      try {
+        prompt = args.montar(correcao);
+      } catch (e) {
+        if (e instanceof HandoffGrandeDemais) {
+          return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'handoff_too_large', detalhe: e.message } };
+        }
+        throw e;
+      }
+      await gravarHandoff(this.cfg.stateDir, this.taskId, args.iter, args.papel, prompt, n === 0 ? '' : `-reprompt-${n}`);
+      const c = await this.chamar({
+        t,
+        papel: args.papel,
+        iter: args.iter,
+        prompt,
+        rawName: n === 0 ? args.papel : `${args.papel}-reprompt-${n}`,
+      });
+      t = await this.ler();
+      if (c.tipo === 'ok') {
+        for (const a of c.arquivos) arquivos.add(a);
+        const v = args.validar(c.resultado.text);
+        if (v.ok) return { tipo: 'ok', valor: v.valor, texto: c.resultado.text, arquivos: [...arquivos], producao: [...arquivos].filter((a) => !ehArquivoDeTeste(a.slice(a.indexOf(':') + 1), this.cfg.testPathGlobs)) };
+        correcao = `${v.motivo}. Emita apenas o relatório no formato exigido, com a linha de status exata.`;
+        await this.evento('reprompt', { role: args.papel, iter: args.iter, motivo: v.motivo });
+        continue;
+      }
+      return await this.tratarFalhaDeChamada(c, args.papel);
+    }
+    return {
+      tipo: 'fim',
+      desfecho: { status: 'needs_user', motivo: 'bad_output', detalhe: `a resposta do ${args.papel} continuou fora do formato após ${this.cfg.retries.badOutput} reprompt(s): ${correcao ?? ''}` },
+    };
+  }
+
+  /** Traduz uma chamada que não deu certo em desfecho (ou aplica o fallback de cota e repete a etapa). */
+  async tratarFalhaDeChamada(c: Exclude<ResultadoChamada, { tipo: 'ok' }>, papel: PapelPipeline): Promise<PassoFormato<never>> {
+    if (c.tipo === 'interrompido') return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'interrupted' } };
+    if (c.tipo === 'fim') return { tipo: 'fim', desfecho: c.desfecho };
+    if (c.tipo === 'violacao') {
+      const t = await this.ler();
+      const patch = t.safetyPatches?.[t.safetyPatches.length - 1];
+      const lista = c.violacoes.map((v) => `[${v.tipo}] ${v.detalhe}`).join('; ');
+      const restaura = patch
+        ? ` Patch de segurança (estado anterior à chamada): ${patch} — passos manuais de restauração em ${join(patch, 'RESTAURAR.md')}. O orquestrador não desfaz nada.`
+        : ' (papel com escrita: não há patch de segurança desta chamada; revise o diff da worktree.)';
+      await this.evento('scope_violation', { role: papel, violacoes: c.violacoes, patch: patch ?? null });
+      return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'scope_violation', detalhe: lista + restaura } };
+    }
+    const erro = c.resultado.error;
+    const kind = erro?.kind ?? 'unknown';
+    const msg = erro?.message ?? 'erro desconhecido';
+    switch (kind) {
+      case 'quota': {
+        const r = await this.aplicarFallback(msg);
+        if (r) return r;
+        return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'quota', detalhe: msg } };
+      }
+      case 'rate-limit':
+        return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'rate_limit', detalhe: msg } };
+      case 'overloaded':
+        return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'overloaded', detalhe: msg } };
+      case 'timeout':
+        return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'timeout', detalhe: msg } };
+      case 'auth':
+        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'auth', detalhe: msg } };
+      case 'cli-missing':
+        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'cli_missing', detalhe: msg } };
+      case 'bad-output':
+        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'bad_output', detalhe: msg } };
+      case 'bad-input':
+        return { tipo: 'fim', desfecho: { status: 'failed', motivo: 'bad_input', detalhe: msg } };
+      default:
+        return { tipo: 'fim', desfecho: { status: 'failed', motivo: 'unknown_error', detalhe: msg } };
+    }
+  }
+
+  // ---------------------------------------------------------------- pista, locks, escalada, fallback
+
+  /**
+   * Fallback de cota do tier 4 (01 §8): Antigravity → Claude Sonnet, na pista do Claude. O plano é
+   * reaproveitado; o trabalho parcial na worktree do Antigravity NÃO é carregado (fica intocado para o usuário).
+   * Devolve `retry` (repetir a etapa com a nova rota) ou um desfecho (pista do Claude indisponível), ou undefined
+   * se não há fallback aplicável.
+   */
+  async aplicarFallback(motivo: string): Promise<PassoFormato<never> | undefined> {
+    const t = await this.ler();
+    const atual = t.route!;
+    if (atual.fallbackUsed) return undefined;
+    const primaria = resolverRota(this.cfg, atual.tier);
+    const rf = rotaDeFallback(primaria);
+    if (!rf || !primaria.fallback?.on.includes('quota')) return undefined;
+
+    const pista = await this.adquirirPista(rf.lane, `fallback de cota aguarda a pista ${rf.lane}`, false);
+    if (pista) return { tipo: 'fim', desfecho: pista };
+    if (rf.lane !== atual.lane) await liberarPista(this.cfg, atual.lane);
+
+    const temPlano = (await this.lerPlano()) !== undefined;
+    await this.persistir(
+      {
+        route: rotaParaTarefa(rf, true),
+        lane: rf.lane,
+        // O trabalho parcial do Antigravity não existe na worktree do Claude: reinicia no Developer, sem relatórios antigos.
+        stage: temPlano ? 'developer' : 'planner',
+        reviewValid: false,
+        baseRelatorios: t.iteration ?? 1,
+      },
+      {
+        event: 'fallback_applied',
+        de: { provider: atual.provider, model: atual.model, lane: atual.lane },
+        para: { provider: rf.provider, model: rf.model, lane: rf.lane },
+        motivo,
+        planoReaproveitado: temPlano,
+      },
+    );
+    return { tipo: 'repetir' };
+  }
+
+  /**
+   * Ocupa uma pista para a tarefa. Já ocupada por ela mesma = ok. Ocupada por outra / suja / cooldown:
+   * `waiting_lane` com o motivo; em `--wait` o processo espera, senão a tarefa fica estacionada.
+   * Devolve undefined quando a pista é da tarefa, ou o desfecho de espera.
+   */
+  async adquirirPista(lane: ProviderId, contexto?: string, permitirSuja?: boolean): Promise<Desfecho | undefined> {
+    for (;;) {
+      const t = await this.ler();
+      const estado = (await lerPistas(this.cfg)).lanes[lane];
+      if (estado.status === 'busy' && estado.taskId === this.taskId) return undefined;
+      const r = await ocuparPista(this.cfg, lane, this.taskId, { permitirWorktreeSuja: permitirSuja ?? t.trabalhoIniciado === true });
+      if (r.ok) {
+        await this.persistir({ lane }, { event: 'lane_acquired', lane });
+        return undefined;
+      }
+      const motivo = contexto ? `${contexto}: ${r.motivo}` : r.motivo;
+      await this.persistir({ status: 'waiting_lane', motivo, lane: null, pid: t.wait ? process.pid : null }, { event: 'waiting_lane', lane, motivo });
+      if (!t.wait) return { status: 'waiting_lane', motivo };
+      if (this.interrompido) return { status: 'needs_user', motivo: 'interrupted' };
+      await this.esperar(this.deps.intervaloEsperaMs ?? 5000);
+      if (this.interrompido) return { status: 'needs_user', motivo: 'interrupted' };
+    }
+  }
+
+  /** Locks de recurso decididos pelo PLANO (`migrations:<repo>`). Idempotente para o dono. */
+  async garantirLocks(): Promise<Desfecho | undefined> {
+    for (;;) {
+      const t = await this.ler();
+      const nomes = t.locksNecessarios ?? [];
+      const obtidos: string[] = [];
+      let conflito: { nome: string; dono: { pid: number; taskId: string | null } } | undefined;
+      for (const nome of nomes) {
+        const r = await adquirirLock(this.cfg.stateDir, nome, { taskId: this.taskId, ttlMs: TTL_LOCK_RECURSO_MS });
+        if (r.ok) {
+          obtidos.push(nome);
+        } else if (r.dono.pid === process.pid && r.dono.taskId === this.taskId) {
+          // já é nosso
+        } else {
+          conflito = { nome, dono: r.dono };
+          break;
+        }
+      }
+      if (!conflito) return undefined;
+      // Sem segurar parte dos locks enquanto espera os outros (evita impasse entre tarefas).
+      for (const nome of obtidos) await liberarLock(this.cfg.stateDir, nome);
+      const motivo = `lock ${conflito.nome} em uso pela tarefa ${conflito.dono.taskId ?? '?'} (pid ${conflito.dono.pid})`;
+      await this.persistir({ status: 'waiting_lock', motivo, pid: t.wait ? process.pid : null }, { event: 'waiting_lock', lock: conflito.nome, motivo });
+      if (!t.wait) return { status: 'waiting_lock', motivo };
+      if (this.interrompido) return { status: 'needs_user', motivo: 'interrupted' };
+      await this.esperar(this.deps.intervaloEsperaMs ?? 5000);
+      if (this.interrompido) return { status: 'needs_user', motivo: 'interrupted' };
+    }
+  }
+
+  async liberarLocks(): Promise<void> {
+    const t = await this.ler();
+    for (const nome of t.locksNecessarios ?? []) await liberarLock(this.cfg.stateDir, nome);
+  }
+
+  /** Nomes de lock de migration para os repos de schema envolvidos na tarefa. */
+  locksDeMigration(t: Tarefa): string[] {
+    const repos = t.repos && t.repos.length > 0 ? t.repos : Object.keys(this.cfg.repos);
+    return repos.filter((r) => this.cfg.schemaRepos.includes(r)).map((r) => `migrations:${r}`);
+  }
+
+  /** Avança para a próxima iteração (Developer), escalando esforço e depois tier na mesma ferramenta (D13). */
+  async proximaIteracao(t: Tarefa, motivo: string): Promise<Desfecho | undefined> {
+    const n = t.iteration ?? 1;
+    if (n >= this.cfg.pipeline.maxIterations) {
+      return { status: 'blocked', motivo: 'max_iterations', detalhe: `${n} iterações sem aprovação (${motivo})` };
+    }
+    let route = t.route!;
+    let escalou: { de: RotaTarefa; para: RotaTarefa } | undefined;
+    if (n >= this.cfg.routing.escalateAfterIteration) {
+      let prox = proximoDegrau(this.cfg, paraRota(route));
+      // Depois de um fallback (Claude Sonnet no degrau 4), o degrau 5 é o mesmo modelo: pula os idênticos.
+      while (prox && prox.provider === route.provider && prox.model === route.model && prox.effort === (route.effort as Rota['effort'])) {
+        prox = proximoDegrau(this.cfg, prox);
+      }
+      if (prox) {
+        const nova = rotaParaTarefa(prox, route.fallbackUsed);
+        escalou = { de: route, para: nova };
+        route = nova;
+      } else {
+        await this.evento('escalation_unavailable', { iter: n + 1, route: { provider: route.provider, model: route.model, effort: route.effort } });
+      }
+    }
+    await this.persistir(
+      { iteration: n + 1, stage: 'developer', route },
+      { event: 'iteration_advanced', de: n, para: n + 1, motivo },
+    );
+    if (escalou) await this.evento('escalated', { iter: n + 1, de: escalou.de, para: escalou.para });
+    return undefined;
+  }
+
+  // ---------------------------------------------------------------- etapas
+
+  private handoffBase(t: Tarefa, papel: PapelPipeline, iter: number) {
+    return {
+      papel,
+      iter,
+      taskId: t.id,
+      descricao: t.description,
+      lane: t.route!.lane,
+      cfg: this.cfg,
+      autorizacoes: t.authorizations ?? [],
+      ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
+    };
+  }
+
+  async etapaPlanner(t: Tarefa): Promise<Desfecho | undefined> {
+    const iter = t.iteration ?? 1;
+    let plano = await this.lerPlano();
+    if (plano === undefined) {
+      const p = await this.chamarComFormato({
+        t,
+        papel: 'planner',
+        iter,
+        montar: (correcao) => montarHandoff({ ...this.handoffBase(t, 'planner', iter), recentes: {}, ...(correcao ? { correcao } : {}) }).texto,
+        validar: (texto) => {
+          const r = extrairPlano(cortarPlano(texto), this.cfg.planSections);
+          return r.ok ? { ok: true, valor: r } : { ok: false, motivo: `PLANO incompleto: faltando ${r.faltando.join(', ')}` };
+        },
+      });
+      if (p.tipo === 'repetir') return undefined; // fallback aplicado: a etapa roda de novo com a nova rota
+      if (p.tipo === 'fim') return p.desfecho;
+      plano = cortarPlano(p.texto);
+      await escreverAtomico(join(this.dirTarefa(), 'plan.md'), plano);
+      await this.evento('plan_saved', { alterar: p.valor.caminhosAlterar.length, criar: p.valor.caminhosCriar.length });
+    }
+
+    // Locks de migration: decididos pelo PLANO, não pelo needsSchemaChange da classificação.
+    const lido = extrairPlano(plano, this.cfg.planSections);
+    const migracao = lido.ok && planoIndicaMigration(lido.secoes.impactoBd ?? '');
+    const locks = migracao ? this.locksDeMigration(t) : [];
+    if (migracao && locks.length === 0) {
+      await this.evento('migration_sem_repo_de_schema', { aviso: 'o plano indica migration, mas nenhum repo da tarefa está em schemaRepos; nenhum lock adquirido' });
+    }
+    await this.persistir(
+      { stage: 'developer', iteration: 1, locksNecessarios: locks, reviewValid: false },
+      { event: 'plan_ready', migration: migracao, locks },
+    );
+    return undefined;
+  }
+
+  async etapaDeveloper(t: Tarefa): Promise<Desfecho | undefined> {
+    const espera = await this.garantirLocks();
+    if (espera) return espera;
+    t = await this.ler();
+    const iter = t.iteration ?? 1;
+    const plano = (await this.lerPlano()) ?? '(plano ausente)';
+    const rel = await this.coletarRelatorios(t, 'developer', iter);
+
+    const p = await this.chamarComFormato<DevReport>({
+      t,
+      papel: 'developer',
+      iter,
+      montar: (correcao) =>
+        montarHandoff({ ...this.handoffBase(t, 'developer', iter), plano, ...rel, ...(correcao ? { correcao } : {}) }).texto,
+      validar: (texto) => {
+        const r = parseDevReport(texto);
+        return r ? { ok: true, valor: r } : { ok: false, motivo: `bloco "${ROTULOS.devReport} (ITER ${iter})" não encontrado` };
+      },
+    });
+    if (p.tipo === 'repetir') return undefined;
+    if (p.tipo === 'fim') return p.desfecho;
+
+    await escreverAtomico(join(this.dirIter(iter), 'dev-report.md'), desdeRotulo(p.texto, ROTULOS.devReport));
+
+    // Migration criada sem lock decidido pelo plano: tenta adquirir agora; conflito = decisão do usuário.
+    if (p.valor.migracao && (t.locksNecessarios ?? []).length === 0) {
+      const nomes = this.locksDeMigration(t);
+      await this.evento('migration_sem_lock_no_plano', { migracao: p.valor.migracao, locks: nomes });
+      if (nomes.length > 0) {
+        await this.persistir({ locksNecessarios: nomes });
+        const espera2 = await this.garantirLocks();
+        if (espera2) return { status: 'needs_user', motivo: 'migration_lock_conflict', detalhe: `o Developer criou a migration ${p.valor.migracao} sem lock no plano e ${espera2.motivo}` };
+      }
+    }
+
+    // Mudança de código de produção invalida a aprovação do Reviewer (reinício no Reviewer, 01 §4).
+    const t2 = await this.ler();
+    const reviewValid = (t2.reviewValid ?? false) && p.producao.length === 0;
+    const proxima: EtapaPipeline = reviewValid ? 'tester' : 'reviewer';
+    await this.persistir(
+      { stage: proxima, reviewValid },
+      { event: 'developer_done', iter, producao: p.producao, arquivos: p.arquivos, migracao: p.valor.migracao, proxima },
+    );
+    return undefined;
+  }
+
+  async etapaReviewer(t: Tarefa): Promise<Desfecho | undefined> {
+    const iter = t.iteration ?? 1;
+    const plano = (await this.lerPlano()) ?? '(plano ausente)';
+    const rel = await this.coletarRelatorios(t, 'reviewer', iter);
+    const p = await this.chamarComFormato<'APPROVED' | 'REJECTED'>({
+      t,
+      papel: 'reviewer',
+      iter,
+      montar: (correcao) =>
+        montarHandoff({ ...this.handoffBase(t, 'reviewer', iter), plano, ...rel, ...(correcao ? { correcao } : {}) }).texto,
+      validar: (texto) => {
+        const s = parseStatus(texto, 'REVIEW');
+        if (!s.ok) return { ok: false, motivo: s.detalhe };
+        const ruins = inconsistenciaAprovacao(s.valor, parseFindings(texto));
+        if (ruins.length > 0) {
+          return { ok: false, motivo: `${ROTULOS.reviewStatus}: APPROVED é inconsistente com findings ${ruins.map((f) => `${f.id}[${f.severidade}]`).join(', ')}` };
+        }
+        return { ok: true, valor: s.valor as 'APPROVED' | 'REJECTED' };
+      },
+    });
+    if (p.tipo === 'repetir') return undefined;
+    if (p.tipo === 'fim') return p.desfecho;
+
+    await escreverAtomico(join(this.dirIter(iter), 'review-report.md'), desdeRotulo(p.texto, ROTULOS.reviewReport));
+    const atual = await this.ler();
+    const lastStatus = { review: p.valor as string, test: atual.lastStatus?.test ?? null };
+    if (p.valor === 'APPROVED') {
+      await this.persistir({ stage: 'tester', reviewValid: true, lastStatus }, { event: 'review_approved', iter });
+      return undefined;
+    }
+    await this.persistir({ reviewValid: false, lastStatus }, { event: 'review_rejected', iter });
+    return this.proximaIteracao(await this.ler(), 'review rejeitado');
+  }
+
+  async etapaTester(t: Tarefa): Promise<Desfecho | undefined> {
+    const iter = t.iteration ?? 1;
+    const plano = (await this.lerPlano()) ?? '(plano ausente)';
+    const rel = await this.coletarRelatorios(t, 'tester', iter);
+    const p = await this.chamarComFormato<'PASSED' | 'FAILED'>({
+      t,
+      papel: 'tester',
+      iter,
+      montar: (correcao) =>
+        montarHandoff({ ...this.handoffBase(t, 'tester', iter), plano, ...rel, ...(correcao ? { correcao } : {}) }).texto,
+      validar: (texto) => {
+        const s = parseStatus(texto, 'TEST');
+        return s.ok ? { ok: true, valor: s.valor as 'PASSED' | 'FAILED' } : { ok: false, motivo: s.detalhe };
+      },
+    });
+    if (p.tipo === 'repetir') return undefined;
+    if (p.tipo === 'fim') return p.desfecho;
+
+    await escreverAtomico(join(this.dirIter(iter), 'test-report.md'), desdeRotulo(p.texto, ROTULOS.testReport));
+    const atual = await this.ler();
+    const lastStatus = { review: atual.lastStatus?.review ?? null, test: p.valor as string };
+    if (p.valor === 'PASSED') {
+      await this.persistir({ lastStatus }, { event: 'test_passed', iter });
+      return { status: 'done', motivo: null };
+    }
+    await this.persistir({ lastStatus }, { event: 'test_failed', iter });
+    return this.proximaIteracao(await this.ler(), 'teste falhou');
+  }
+
+  // ---------------------------------------------------------------- laço principal e encerramento
+
+  async executar(): Promise<Tarefa> {
+    try {
+      for (;;) {
+        if (this.interrompido) return await this.encerrar({ status: 'needs_user', motivo: 'interrupted' });
+        const t = await this.ler();
+        const stage = t.stage ?? 'planner';
+        const iter = t.iteration ?? 1;
+        if (iter > this.cfg.pipeline.maxIterations) {
+          return await this.encerrar({ status: 'blocked', motivo: 'max_iterations' });
+        }
+        await this.persistir(
+          { status: STATUS_DA_ETAPA[stage], motivo: null, stage, iteration: iter, pid: process.pid },
+          { event: 'stage_started', stage, iter },
+        );
+        const atual = await this.ler();
+        let desfecho: Desfecho | undefined;
+        switch (stage) {
+          case 'planner':
+            desfecho = await this.etapaPlanner(atual);
+            break;
+          case 'developer':
+            desfecho = await this.etapaDeveloper(atual);
+            break;
+          case 'reviewer':
+            desfecho = await this.etapaReviewer(atual);
+            break;
+          case 'tester':
+            desfecho = await this.etapaTester(atual);
+            break;
+        }
+        if (desfecho) return await this.encerrar(desfecho);
+      }
+    } catch (e) {
+      // Falha inesperada do próprio orquestrador: não deixa a tarefa "ativa" sem processo.
+      const msg = (e as Error).message;
+      await this.evento('internal_error', { mensagem: msg, pilha: (e as Error).stack?.split('\n').slice(0, 4).join(' | ') }).catch(() => undefined);
+      return await this.encerrar({ status: 'failed', motivo: 'internal_error', detalhe: msg });
+    }
+  }
+
+  /** Grava o estado final, o summary.md e libera locks (e a pista, se concluída). */
+  async encerrar(d: Desfecho): Promise<Tarefa> {
+    const estacionada = d.status === 'waiting_lane' || d.status === 'waiting_lock';
+    await this.persistir(
+      { status: d.status, motivo: d.motivo, pid: null },
+      { event: 'task_finished', status: d.status, motivo: d.motivo, ...(d.detalhe ? { detalhe: d.detalhe } : {}) },
+    );
+    if (!estacionada) {
+      await escreverResumo(this.cfg, this.taskId, d.detalhe).catch((e: Error) => this.evento('summary_failed', { mensagem: e.message }));
+    }
+    await this.liberarLocks();
+    const t = await this.ler();
+    // Pista: libera só em `done`. Em blocked/needs_user/failed ela continua da tarefa (resume ou `lane release`).
+    if (d.status === 'done' && t.route) await liberarPista(this.cfg, t.route.lane);
+    return t;
+  }
+}
+
+export type ResultadoChamada =
+  | { tipo: 'ok'; resultado: RunResult; arquivos: string[]; producao: string[] }
+  | { tipo: 'erro'; resultado: RunResult }
+  | { tipo: 'violacao'; violacoes: Violacao[]; resultado: RunResult }
+  | { tipo: 'interrompido' }
+  | { tipo: 'fim'; desfecho: Desfecho };
+
+export type PassoFormato<V> =
+  | { tipo: 'ok'; valor: V; texto: string; arquivos: string[]; producao: string[] }
+  | { tipo: 'fim'; desfecho: Desfecho }
+  | { tipo: 'repetir' };
+
+/**
+ * Executa (ou retoma) o pipeline de uma tarefa a partir do estágio salvo em task.json.
+ * Pressupõe: tarefa com `route`, pista já ocupada por ela. Devolve a tarefa no estado final/estacionado.
+ */
+export async function executarPipeline(cfg: ResolvedConfig, taskId: string, deps: DepsPipeline): Promise<Tarefa> {
+  return new Pipeline(cfg, taskId, deps).executar();
+}
+
+/** Expõe a espera de pista para o `run`/`resume` (mesmo comportamento do pipeline). */
+export async function adquirirPistaDaTarefa(cfg: ResolvedConfig, taskId: string, lane: ProviderId, deps: DepsPipeline): Promise<Desfecho | undefined> {
+  return new Pipeline(cfg, taskId, deps).adquirirPista(lane);
+}
+
+/** Registra o desfecho de uma espera (pista indisponível) como estado final/estacionado da tarefa. */
+export async function encerrarTarefa(cfg: ResolvedConfig, taskId: string, deps: DepsPipeline, d: Desfecho): Promise<Tarefa> {
+  return new Pipeline(cfg, taskId, deps).encerrar(d);
+}
+

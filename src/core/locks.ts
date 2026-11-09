@@ -33,8 +33,16 @@ export function lockOrfao(lock: Lock, agora: number = Date.now()): boolean {
   return venceu || !processoVivo(lock.pid);
 }
 
+/**
+ * Nome do arquivo do lock. Nomes de recurso como `migrations:backend` têm `:`, que no Windows
+ * criaria um fluxo alternativo de dados (NTFS) em vez de um arquivo. Tudo fora de [A-Za-z0-9._-] vira `_`.
+ */
+export function nomeArquivoLock(nome: string): string {
+  return `${nome.replace(/[^A-Za-z0-9._-]/g, '_')}.lock`;
+}
+
 function caminhoLock(stateDir: string, nome: string): string {
-  return join(stateDir, 'locks', `${nome}.lock`);
+  return join(stateDir, 'locks', nomeArquivoLock(nome));
 }
 
 export async function lerLock(stateDir: string, nome: string): Promise<Lock | undefined> {

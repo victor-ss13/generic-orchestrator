@@ -90,6 +90,8 @@ Tester que edita produção → violação; sem violação → ok. Parser: casos
 
 ## M7 — Pipeline engine
 
+> **Dividido:** M7a = motor + CLIs falsas (concluído; ver CHANGELOG). M7b = primeira execução real supervisionada (abaixo, "Execução real"), com teto de chamadas e autorização.
+
 - `core/pipeline.ts`: máquina de estados de `01` §4; reprompts de `bad-output`; reinício no Reviewer após mudança de produção
   (detectar via diff entre snapshots do estágio Developer/Tester); `maxIterations`; escalada de tier na mesma ferramenta (`escalateAfterIteration`).
 - Persistir após **cada** transição; `orchestra resume <id>` retoma do estágio salvo.

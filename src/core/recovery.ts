@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from '../config/load.js';
 import { processoVivo } from './locks.js';
-import { atualizarTarefa, ESTADOS_ATIVOS, listarTarefas, type Tarefa } from './state.js';
+import { atualizarTarefa, ESTADOS_ATIVOS, listarTarefas, tarefaEstacionada, type Tarefa } from './state.js';
 
 /**
  * Recuperação após crash (M5). Uma tarefa em estado ativo cujo processo não existe mais
@@ -13,6 +13,7 @@ export async function recuperarInterrompidas(cfg: Pick<ResolvedConfig, 'stateDir
   const recuperadas: Tarefa[] = [];
   for (const t of await listarTarefas(cfg.stateDir)) {
     if (!ESTADOS_ATIVOS.has(t.status)) continue;
+    if (tarefaEstacionada(t)) continue; // esperando pista/lock de propósito, sem processo
     if (t.pid !== null && processoVivo(t.pid)) continue;
     recuperadas.push(
       await atualizarTarefa(

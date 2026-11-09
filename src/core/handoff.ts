@@ -38,8 +38,14 @@ export interface EntradasHandoff {
   autorizacoes: string[];
   /** Texto do PLANO (obrigatório a partir do Developer). */
   plano?: string;
-  /** Relatórios da iteração anterior (nunca cortados). */
+  /** Relatórios mais recentes (nunca cortados). Por padrão rotulados com a iteração anterior (`iter - 1`). */
   recentes: { dev?: string; review?: string; test?: string };
+  /** Iteração de cada relatório recente, quando não for `iter - 1` (ex.: o Reviewer lê o DEV REPORT da própria iteração). */
+  iterRecentes?: { dev?: number; review?: number; test?: number };
+  /** Repos lógicos da tarefa: só as worktrees deles entram em "Pastas permitidas". Padrão: todos. */
+  repos?: string[];
+  /** Texto adicional ao fim (reprompt: o que estava errado na resposta anterior). */
+  correcao?: string;
   /** Relatórios de iterações anteriores (podem ser omitidos se o orçamento apertar). */
   antigos?: string[];
   orcamento?: number;
@@ -83,7 +89,8 @@ function linhaAutorizacoes(e: EntradasHandoff): string {
 export function montarHandoff(e: EntradasHandoff): HandoffMontado {
   const orcamento = e.orcamento ?? ORCAMENTO_PADRAO;
   const cfg = e.cfg;
-  const pasta = cfg.repos ? Object.values(cfg.repos).map((r) => r.worktrees[e.lane]) : [];
+  const envolvidos = e.repos && e.repos.length > 0 ? Object.values(cfg.repos).filter((r) => e.repos!.includes(r.name)) : Object.values(cfg.repos);
+  const pasta = envolvidos.map((r) => r.worktrees[e.lane]);
   const opostas = Object.values(cfg.repos).map((r) => r.worktrees[e.lane === 'claude' ? 'antigravity' : 'claude']);
   const compartilhadas = Object.values(cfg.repos).filter((r) => !e.autorizacoes.includes(r.name));
   const liberadas = Object.values(cfg.repos).filter((r) => e.autorizacoes.includes(r.name)).map((r) => r.name);
@@ -110,12 +117,14 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
   if (e.plano !== undefined) partes.push(`Entradas:\n  PLANO:\n${e.plano}`);
   else partes.push('Entradas:');
   const relatorios: string[] = [];
-  if (e.recentes.dev) relatorios.push(`  DEV REPORT (ITER ${e.iter - 1}):\n${e.recentes.dev}`);
-  if (e.recentes.review) relatorios.push(`  REVIEW REPORT (ITER ${e.iter - 1}):\n${e.recentes.review}`);
-  if (e.recentes.test) relatorios.push(`  TEST REPORT (ITER ${e.iter - 1}):\n${e.recentes.test}`);
+  const it = (k: 'dev' | 'review' | 'test'): number => e.iterRecentes?.[k] ?? e.iter - 1;
+  if (e.recentes.dev) relatorios.push(`  DEV REPORT (ITER ${it('dev')}):\n${e.recentes.dev}`);
+  if (e.recentes.review) relatorios.push(`  REVIEW REPORT (ITER ${it('review')}):\n${e.recentes.review}`);
+  if (e.recentes.test) relatorios.push(`  TEST REPORT (ITER ${it('test')}):\n${e.recentes.test}`);
   partes.push(...relatorios);
 
-  const obrigatorio = (extra: string[] = []) => [...partes, ...extra, saida, regras].join('\n\n');
+  const correcao = e.correcao ? [`Correção exigida (sua resposta anterior não atendeu ao formato):\n${e.correcao}`] : [];
+  const obrigatorio = (extra: string[] = []) => [...partes, ...extra, saida, ...correcao, regras].join('\n\n');
 
   // Relatórios antigos: inteiros se couberem; senão uma linha de resumo; nunca os recentes.
   const antigos = e.antigos ?? [];
@@ -137,10 +146,17 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
 }
 
 /** Grava o handoff em `<stateDir>/runs/<id>/iter-NN/handoff-<papel>.md` (fora dos repositórios). */
-export async function gravarHandoff(stateDir: string, taskId: string, iter: number, papel: PapelPipeline, texto: string): Promise<string> {
+export async function gravarHandoff(
+  stateDir: string,
+  taskId: string,
+  iter: number,
+  papel: PapelPipeline,
+  texto: string,
+  sufixo = '',
+): Promise<string> {
   const dir = join(pastaTarefa(stateDir, taskId), `iter-${String(iter).padStart(2, '0')}`);
   await mkdir(dir, { recursive: true });
-  const caminho = join(dir, `handoff-${papel}.md`);
+  const caminho = join(dir, `handoff-${papel}${sufixo}.md`);
   await writeFile(caminho, texto, 'utf8');
   return caminho;
 }

@@ -120,8 +120,18 @@ A heurística de classificação fica num único arquivo por provider, coberta p
    A worktree da pista permanece com as alterações para o usuário revisar/commitar.
 
 Máquina de estados da tarefa:
-`queued → classifying → waiting_lane → planning → developing → reviewing → testing → done`
+`queued → classifying → waiting_lane → planning → [waiting_lock] → developing → reviewing → testing → done`
 com saídas laterais `blocked(<motivo>)`, `failed(<motivo>)`, `cancelled`, `needs_user` (ex.: violação de escopo, plano pede decisão).
+
+**Regras do motor (M7a, `core/pipeline.ts`):**
+- `stage`/`iteration` em `task.json` é a PRÓXIMA etapa; é gravado a cada transição, e `orchestra resume <id>` retoma dali (recupera antes tarefas ativas com processo morto → `interrupted`).
+- **Reviewer pulado** só quando a aprovação anterior ainda vale (`reviewValid`): Tester `FAILED` → Developer; se o Developer NÃO mudou código de produção (fora de `testPathGlobs`), o Tester roda direto; qualquer mudança de produção invalida a aprovação e reinicia no Reviewer.
+- **Escalada** (`routing.escalateAfterIteration`, D13): ao terminar sem sucesso a iteração `n ≥ escalateAfterIteration`, a iteração seguinte sobe um degrau na MESMA ferramenta (esforço até `maxEffort`, depois o próximo tier da ferramenta); em cada iteração seguinte sobe de novo. Sem degrau acima: evento `escalation_unavailable`.
+- **Locks de migration pelo PLANO**: depois do Planner, `planoIndicaMigration(seção impactoBd)` decide; os locks são `migrations:<repo>` para os repos da tarefa que estão em `schemaRepos`. `needsSchemaChange` da classificação só afeta o tier (piso). Lock tomado ⇒ `waiting_lock` (estacionada, ou espera com `--wait`). Locks são liberados em qualquer encerramento.
+- **Pista**: só `done` libera a pista. `blocked`/`needs_user`/`failed` mantêm a pista com a tarefa (o trabalho está na worktree); `resume` reaproveita a pista (aceita worktree suja pois `trabalhoIniciado`) e `orchestra lane release` a libera à mão. Pista ocupada/suja sem `--wait` ⇒ `waiting_lane` estacionada (pid nulo, não é "interrompida").
+- **Fallback de cota** (tier 4): ocupa a pista do Claude (exige worktree limpa); se ocupada, `waiting_lane`. O plano é reaproveitado; reinicia no Developer (`baseRelatorios` ignora relatórios anteriores); o número da iteração continua; a worktree do Antigravity fica intocada.
+- **`--dry-run`**: não chama nenhuma CLI, nem o classificador (usa `--tier` ou `routing.defaultTier`), não ocupa pista nem lock; grava os 4 handoffs da iteração 1 e termina `done` com motivo `dry_run`.
+- **`--repos`** do usuário sobrescreve a classificação (registrada em `classification.json`); define as pastas permitidas no handoff e os repos dos locks.
 
 ## 5. Estado em disco
 
@@ -137,10 +147,12 @@ com saídas laterais `blocked(<motivo>)`, `failed(<motivo>)`, `cancelled`, `need
     classification.json
     plan.md
     iter-01/
-      handoff-developer.md   dev-report.md
+      handoff-developer.md   dev-report.md      (reprompt: handoff-<papel>-reprompt-N.md)
       handoff-reviewer.md    review-report.md
       handoff-tester.md      test-report.md
-      raw/<role>.{stdout,stderr,json}
+      raw/<role>.{stdout,stderr,settings.json}
+    safety/<iter-NN-papel-SS>/     # patch de segurança antes de cada chamada somente leitura (§6)
+      <repo>.patch  untracked/<repo>/...  manifest.json  RESTAURAR.md
     summary.md
 ```
 
@@ -167,6 +179,7 @@ Camadas de reforço, da mais forte para a mais fraca:
      **Resultado do M6 (pendência 4):** `--mode plan` do `agy` **NÃO impede escrita**: o agente criou um arquivo na pasta temporária (d).
      Logo, o Reviewer (e o Planner) do `agy` **não são somente leitura** de fato. O scope guard é a única barreira para escrita no `agy`.
      Controle (e): o agy leu a isca sem nenhum hardening, confirmando que não há camada efetiva de leitura no `agy`.
+   - **Hardening aplicado (M7a):** papéis somente leitura (Planner, Reviewer) rodam com `--permission-mode plan` E `--disallowedTools Edit,Write,MultiEdit,NotebookEdit` juntos; todos os papéis levam `--settings` com `deny` (Read/Edit/Write) do sufixo oposto e dos checkouts sem sufixo não autorizados, na forma `//c/caminho/**` (`caminhoParaRegra` normaliza unidade, barras, `.`/`..`; teste de regressão). Tudo isso é defesa em profundidade: a barreira real é o scope guard.
 3. **Scope guard (verificação pós-fato)** — obrigatório:
    - Antes/depois de cada chamada, snapshot de `git status --porcelain` + `git rev-parse HEAD` dos checkouts **sem sufixo** e das worktrees da **própria** pista.
    - Qualquer diferença nos checkouts sem sufixo sem autorização ⇒ `needs_user: scope_violation` (não tentar desfazer sozinho).
@@ -175,7 +188,8 @@ Camadas de reforço, da mais forte para a mais fraca:
    - `HEAD` mudou (commit feito) ⇒ violação.
    - Com 2 pistas simultâneas **não é possível atribuir** mudanças na worktree da outra pista; nesse caso a defesa é (2) + varredura dos eventos
      `stream-json`/logs por caminhos do sufixo oposto (best-effort; ver M6).
-4. **Higiene de comandos**: o orquestrador só executa `git` somente-leitura nos repos (`status`, `diff`, `rev-parse`, `worktree list`, `merge-tree` na Fase 2).
+   - **Patch de segurança (M7a):** antes de CADA chamada de Planner ou Reviewer (nas duas pistas; o `--mode plan` do agy não impede escrita), o orquestrador grava em `runs/<id>/safety/` (fora de qualquer repo) `git diff --binary HEAD` de cada worktree da pista, cópia dos arquivos não rastreados de até 1 MiB (teto total de 32 MiB) e a lista dos maiores, mais `RESTAURAR.md` com os passos MANUAIS. Se o patch não puder ser salvo, a chamada não é feita (`needs_user: safety_patch_failed`). Violação ⇒ `needs_user: scope_violation` com o caminho do patch; o orquestrador NÃO desfaz nada. Developer/Tester não têm patch (a worktree é o trabalho em curso).
+4. **Higiene de comandos**: o orquestrador só executa `git` somente-leitura nos repos (`status`, `diff`, `rev-parse`, `worktree list`, `merge-tree` na Fase 2; M7: `diff --stat HEAD`, `diff --binary HEAD` e `ls-files --others --exclude-standard -z`, todos pela lista branca de vetores exatos).
    Nunca `reset/clean/checkout/restore/stash/commit/push`.
 
 ## 7. Concorrência (Fase 1)

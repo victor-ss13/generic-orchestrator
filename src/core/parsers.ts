@@ -207,3 +207,40 @@ export function extrairPlano(texto: string, secoes: SecoesPlano): ResultadoPlano
 export function caminhosDoPlano(secao: string): string[] {
   return caminhosDeLista(secao);
 }
+
+/**
+ * Decide, pelo texto da seção de impacto no BD do PLANO, se a tarefa cria migration (M7: o lock
+ * `migrations:<repo>` nasce do plano, não do `needsSchemaChange` do classificador, que deu falso positivo).
+ *
+ * Conservador nos dois sentidos: negações explícitas ("nenhuma migration", "sem alteração de schema",
+ * "não há/requer") vencem; sem negação, qualquer menção a migration/schema/tabela/coluna conta como sim.
+ * Seção vazia ou só com "nenhum/n/a/—" = não.
+ */
+export function planoIndicaMigration(secaoImpactoBd: string): boolean {
+  const texto = linhasForaDeCodigo(secaoImpactoBd).join('\n').toLowerCase().replace(/[*_`#>]/g, ' ');
+  const limpo = texto.replace(/[\s\-–—•]+/g, ' ').trim();
+  if (limpo === '' || /^(nenhum[a]?|n\/a|na|n[ãa]o se aplica|n[ãa]o|sem|nada)\b[\s.,;:!]*$/.test(limpo)) return false;
+
+  const mencao = /migration|migra[çc][ãa]o|migra[çc][õo]es|add-migration|schema|esquema|tabela|coluna|alter table|create table|snapshot|dbcontext|[íi]ndice/;
+  // Cada linha é avaliada: uma linha com menção sem negação já basta para exigir o lock.
+  const negacao =
+    /\b(nenhum[a]?|sem|n[ãa]o (h[áa]|haver[áa]|ser[áa]|existe|existir[áa]|requer|exige|precisa|necessita|cria|criar[áa]|altera|alterar[áa]|envolve|se aplica)|dispensa|n\/a)\b/;
+  for (const linha of texto.split('\n')) {
+    const l = linha.trim();
+    if (!mencao.test(l)) continue;
+    if (negacao.test(l) && !/\b(?:mas|por[ée]m|exceto|entretanto)\b/.test(l)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** Texto do plano a partir da linha de título `# PLANO` (descarta preâmbulo de conversa do agente). */
+export function cortarPlano(texto: string): string {
+  const linhas = texto.split(/\r?\n/);
+  let dentro = false;
+  for (let i = 0; i < linhas.length; i++) {
+    if (/^\s*```/.test(linhas[i]!)) dentro = !dentro;
+    if (!dentro && /^#\s*PLANO\b/.test(linhas[i]!.trim())) return linhas.slice(i).join('\n').trim() + '\n';
+  }
+  return texto.trim() + '\n';
+}

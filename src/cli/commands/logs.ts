@@ -1,11 +1,30 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
-import { formatarEvento } from '../../core/visao.js';
-import { ESTADOS_FINAIS, lerEventos, lerTarefa, pastaTarefa } from '../../core/state.js';
+import { acompanharLogs } from '../../core/logs.js';
+import { lerTarefa, pastaTarefa } from '../../core/state.js';
 import { carregarConfig } from '../carregar.js';
 
-const INTERVALO_MS = 1000;
+/** Arquivos brutos de uma tarefa: `runs/<id>/raw/` (legado) e `runs/<id>/iter-NN/raw/` (01 §5). */
+async function arquivosBrutos(base: string): Promise<Array<{ nome: string; caminho: string }>> {
+  const pastas: Array<{ prefixo: string; dir: string }> = [{ prefixo: '', dir: join(base, 'raw') }];
+  try {
+    for (const nome of (await readdir(base)).filter((n) => /^iter-\d+$/.test(n)).sort()) {
+      pastas.push({ prefixo: `${nome}/`, dir: join(base, nome, 'raw') });
+    }
+  } catch {
+    // sem pasta da tarefa
+  }
+  const out: Array<{ nome: string; caminho: string }> = [];
+  for (const p of pastas) {
+    try {
+      for (const nome of await readdir(p.dir)) out.push({ nome: `${p.prefixo}${nome}`, caminho: join(p.dir, nome) });
+    } catch {
+      // sem saída bruta nesta pasta
+    }
+  }
+  return out;
+}
 
 export function registerLogs(program: Command): void {
   program
@@ -14,7 +33,7 @@ export function registerLogs(program: Command): void {
     .argument('<id>', 'id da tarefa')
     .option('--workspace <dir>', 'pasta do workspace (padrão: diretório atual)')
     .option('--follow', 'acompanha novos eventos até a tarefa terminar (Ctrl+C para sair)')
-    .option('--raw', 'mostra os arquivos de saída bruta registrados em runs/<id>/raw/')
+    .option('--raw', 'mostra os arquivos de saída bruta registrados em runs/<id>/iter-NN/raw/')
     .action(async (id: string, opts: { workspace?: string; follow?: boolean; raw?: boolean }) => {
       const cfg = await carregarConfig(opts.workspace);
       if (!cfg) return;
@@ -26,38 +45,20 @@ export function registerLogs(program: Command): void {
       }
 
       if (opts.raw) {
-        const pasta = join(pastaTarefa(cfg.stateDir, id), 'raw');
-        let nomes: string[] = [];
-        try {
-          nomes = await readdir(pasta);
-        } catch {
-          // sem saída bruta registrada
-        }
-        if (nomes.length === 0) process.stdout.write('sem saída bruta registrada para esta tarefa.\n');
-        for (const nome of nomes) {
-          process.stdout.write(`== ${nome} ==\n${await readFile(join(pasta, nome), 'utf8')}\n`);
-        }
+        const arquivos = await arquivosBrutos(pastaTarefa(cfg.stateDir, id));
+        if (arquivos.length === 0) process.stdout.write('sem saída bruta registrada para esta tarefa.\n');
+        for (const a of arquivos) process.stdout.write(`== ${a.nome} ==\n${await readFile(a.caminho, 'utf8')}\n`);
         return;
       }
 
-      let visto = 0;
-      const imprimirNovos = async (): Promise<void> => {
-        const eventos = await lerEventos(cfg.stateDir, id);
-        for (const e of eventos.slice(visto)) process.stdout.write(formatarEvento(e) + '\n');
-        visto = eventos.length;
-      };
-      await imprimirNovos();
-
-      if (!opts.follow) return;
-      // Acompanha até a tarefa atingir um estado final (ou Ctrl+C).
-      for (;;) {
-        await new Promise((r) => setTimeout(r, INTERVALO_MS));
-        await imprimirNovos();
-        const atual = await lerTarefa(cfg.stateDir, id);
-        if (atual && ESTADOS_FINAIS.has(atual.status)) {
-          process.stdout.write(`(tarefa em estado final: ${atual.status})\n`);
-          return;
-        }
-      }
+      const ac = new AbortController();
+      process.once('SIGINT', () => ac.abort());
+      await acompanharLogs({
+        cfg,
+        id,
+        saida: (l) => process.stdout.write(l + '\n'),
+        seguir: opts.follow === true,
+        signal: ac.signal,
+      });
     });
 }

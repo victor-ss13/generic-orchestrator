@@ -9,6 +9,7 @@ export type EstadoTarefa =
   | 'queued'
   | 'classifying'
   | 'waiting_lane'
+  | 'waiting_lock'
   | 'planning'
   | 'developing'
   | 'reviewing'
@@ -23,6 +24,7 @@ export type EstadoTarefa =
 export const ESTADOS_ATIVOS: ReadonlySet<EstadoTarefa> = new Set<EstadoTarefa>([
   'classifying',
   'waiting_lane',
+  'waiting_lock',
   'planning',
   'developing',
   'reviewing',
@@ -38,6 +40,19 @@ export const ESTADOS_FINAIS: ReadonlySet<EstadoTarefa> = new Set<EstadoTarefa>([
   'needs_user',
 ]);
 
+/** Papéis do pipeline, na ordem em que aparecem (também é o campo `stage` da tarefa). */
+export type EtapaPipeline = 'planner' | 'developer' | 'reviewer' | 'tester';
+
+/** Rota efetiva da tarefa (pode mudar por escalada ou fallback de cota). */
+export interface RotaTarefa {
+  tier: number;
+  provider: 'claude' | 'antigravity';
+  model: string;
+  effort: string | null;
+  lane: 'claude' | 'antigravity';
+  fallbackUsed: boolean;
+}
+
 export interface Tarefa {
   id: string;
   createdAt: string;
@@ -50,6 +65,44 @@ export interface Tarefa {
   pid: number | null;
   /** Motivo de blocked/needs_user/failed, por exemplo `interrupted`. */
   motivo: string | null;
+
+  // ---- Campos do pipeline (M7). Opcionais: tarefas antigas (M5) não os têm. ----
+  /** Repos compartilhados liberados pelo usuário nesta tarefa (`--authorize`). */
+  authorizations?: string[];
+  forcedTier?: number | null;
+  /** Repos lógicos envolvidos (`--repos` do usuário vence a classificação). */
+  repos?: string[];
+  reposOrigem?: 'usuario' | 'classificacao' | 'todos';
+  /** Resultado do classificador, como foi gravado em classification.json. */
+  classification?: Record<string, unknown>;
+  route?: RotaTarefa;
+  /** Iteração corrente (1..maxIterations). */
+  iteration?: number;
+  /** Próxima etapa a executar (retomada por `resume`). */
+  stage?: EtapaPipeline;
+  lastStatus?: { review: string | null; test: string | null };
+  /** A aprovação do Reviewer ainda vale (nenhuma mudança de produção desde então). */
+  reviewValid?: boolean;
+  /** Locks de recurso exigidos pelo PLANO (ex.: `migrations:backend`). */
+  locksNecessarios?: string[];
+  /** Relatórios de iterações anteriores a esta não entram nos handoffs (após fallback de cota). */
+  baseRelatorios?: number;
+  dryRun?: boolean;
+  /** Um papel com escrita (Developer/Tester) já rodou: a worktree pode ter alterações da própria tarefa (resume). */
+  trabalhoIniciado?: boolean;
+  /** O processo fica esperando a pista/lock (`--wait`) em vez de estacionar a tarefa. */
+  wait?: boolean;
+  usage?: { calls: number; costUsd: number };
+  /** Pastas dos patches de segurança salvos antes de papéis somente leitura. */
+  safetyPatches?: string[];
+}
+
+/**
+ * Tarefa estacionada: espera pista ou lock, sem processo vivo. Não é interrupção; `resume` (ou a
+ * fila, no M8) a retoma. Também encerra o `logs --follow`, porque ninguém vai escrever novos eventos.
+ */
+export function tarefaEstacionada(t: Pick<Tarefa, 'status' | 'pid'>): boolean {
+  return (t.status === 'waiting_lane' || t.status === 'waiting_lock') && t.pid === null;
 }
 
 export interface Evento {

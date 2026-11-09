@@ -73,7 +73,12 @@ export type ResultadoOcupar = { ok: true; estado: EstadoPista } | { ok: false; m
  * Ocupa uma pista para uma tarefa. Recusa se estiver ocupada, em cooldown, se alguma worktree
  * estiver suja ou inacessível. A atualização de lanes.json é feita sob o lock `lanes`.
  */
-export async function ocuparPista(cfg: ResolvedConfig, lane: ProviderId, taskId: string): Promise<ResultadoOcupar> {
+export async function ocuparPista(
+  cfg: ResolvedConfig,
+  lane: ProviderId,
+  taskId: string,
+  opts: { permitirWorktreeSuja?: boolean } = {},
+): Promise<ResultadoOcupar> {
   const lock = await adquirirLock(cfg.stateDir, NOME_LOCK, { taskId });
   if (!lock.ok) return { ok: false, motivo: `estado das pistas em uso por outro processo (pid ${lock.dono.pid})` };
   try {
@@ -84,8 +89,9 @@ export async function ocuparPista(cfg: ResolvedConfig, lane: ProviderId, taskId:
       return { ok: false, motivo: `pista ${lane} em cooldown até ${atual.cooldownUntil}` };
     }
 
+    // `permitirWorktreeSuja`: retomada de uma tarefa que já tem alterações próprias na worktree (resume).
     const situacao = await verificarWorktrees(cfg, lane);
-    const problemas = situacao.filter((s) => s.erro || s.alteracoes.length > 0);
+    const problemas = situacao.filter((s) => s.erro || (!opts.permitirWorktreeSuja && s.alteracoes.length > 0));
     if (problemas.length > 0) {
       const detalhe = problemas
         .map((p) => (p.erro ? `${p.repo} (inacessível)` : `${p.repo} (${p.alteracoes.length} alteração(ões))`))

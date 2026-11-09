@@ -177,25 +177,36 @@ Regras de sufixo (D8, 01 §6): a worktree de cada pista precisa de um segmento c
 
 ## 4. `task.json`
 
+Estado real gravado desde o M7a (`src/core/state.ts`, interface `Tarefa`). Campos do pipeline são opcionais (tarefas do M5 não os têm).
+
 ```jsonc
 {
   "id": "20261109-1032-ab12",
-  "createdAt": "2026-11-09T10:32:00-03:00",
+  "createdAt": "...", "updatedAt": "...",
   "description": "texto original do usuário",
-  "authorizations": ["backend"],            // repos compartilhados liberados pelo usuário (vazio por padrão)
-  "classification": { "tier": 4, "repos": ["backend","front"], "needsSchemaChange": true, "crossRepo": true, "rationale": "..." },
+  "status": "developing",              // queued|classifying|waiting_lane|waiting_lock|planning|developing|reviewing|testing|done|blocked|failed|cancelled|needs_user
+  "motivo": null,                       // blocked/needs_user/failed: max_iterations, scope_violation, interrupted, quota, auth, bad_output...; done: dry_run
+  "lane": "claude", "pid": 1234,        // pid do processo que executa (pid null + waiting_* = tarefa estacionada)
+  "authorizations": ["backend"],       // --authorize: pastas sem sufixo liberadas SÓ nesta tarefa
   "forcedTier": null,
-  "route": { "provider": "antigravity", "model": "...", "lane": "antigravity", "fallbackUsed": false },
-  "status": "developing",
-  "blockedReason": null,
-  "iteration": 2,
-  "stage": "developer",
+  "repos": ["backend"], "reposOrigem": "usuario", // --repos vence a classificação; "classificacao" ou "todos"
+  "classification": { /* ResultadoClassificacao, também em classification.json */ },
+  "route": { "tier": 4, "provider": "antigravity", "model": "claude-sonnet-5-5", "effort": "medium", "lane": "antigravity", "fallbackUsed": false },
+  "iteration": 2, "stage": "developer",  // PRÓXIMA etapa a executar (é daqui que `resume` retoma)
   "lastStatus": { "review": "REJECTED", "test": null },
-  "locks": ["migrations:backend"],
+  "reviewValid": false,                 // a aprovação do Reviewer ainda vale (sem mudança de produção desde então)
+  "locksNecessarios": ["migrations:backend"], // decididos pelo PLANO (seção impactoBd), não pela classificação
+  "baseRelatorios": 1,                  // após fallback de cota: relatórios de iterações anteriores não entram nos handoffs
+  "trabalhoIniciado": true,             // Developer/Tester já rodou: resume aceita worktree com alterações próprias
+  "dryRun": false, "wait": false,
   "usage": { "calls": 7, "costUsd": 0 },
-  "history": [ { "at": "...", "event": "stage_started", "stage": "planner" } ]
+  "safetyPatches": ["<stateDir>/runs/<id>/safety/iter-01-reviewer-01"]
 }
 ```
+
+O histórico fica em `events.jsonl` (um evento por linha), não em `task.json`. Eventos do pipeline: `classified`, `routed`, `lane_acquired`, `waiting_lane`, `waiting_lock`,
+`stage_started`, `role_started`, `role_finished`, `retry`, `reprompt`, `safety_patch_saved`, `scope_violation`, `plan_saved`, `plan_ready`, `developer_done`, `review_approved`,
+`review_rejected`, `test_passed`, `test_failed`, `iteration_advanced`, `escalated`, `escalation_unavailable`, `fallback_applied`, `resumed`, `task_finished`, `dry_run_*`.
 
 ## 5. Classificador — JSON Schema da resposta
 
@@ -265,6 +276,7 @@ orchestra doctor [--list-models]                   # versões das CLIs, config v
 orchestra probe                                    # M0: sondagem das CLIs, grava docs/probe-results/
 orchestra classify "<descrição>"                   # só classifica (imprime JSON)
 orchestra run "<descrição>" [--tier N] [--authorize repo,...] [--repos a,b] [--dry-run] [--wait]
+                                                   # --dry-run: NENHUMA CLI (nem o classificador); usa --tier ou routing.defaultTier e grava os handoffs
 orchestra queue add|list|start|stop|cancel <id>
 orchestra status [<id>] [--json]                   # pistas, fila, tarefas
 orchestra logs <id> [--follow] [--raw]
