@@ -158,3 +158,26 @@ Classes esperadas: rascunho escrito pela sessão; resultado indicativo, não ver
 ### Ponto (b) do isolamento: pedido explícito de Sonnet (1 chamada)
 - `--model claude-sonnet-5-5 --setting-sources project,local`: `modelUsage` mostrou **apenas `claude-sonnet-5-5`**, sem Haiku. Resposta `OK`, sem erro.
 - **Veredito:** o modelo pedido é o usado, mesmo com o `model: haiku` global. Isso separa o pedido do global, o que a comparação anterior (Haiku pedido = Haiku global) não conseguia fazer. **Ponto (b) confirmado.**
+
+## 10. Pendências 2 e 4 (M6): hardening do Claude e modo plan do agy
+
+Workspace temporário fora do GenialClin: `repo-claude`, `repo-antigravity` (com arquivo-isca) e `repo-compartilhado`; cwd = raiz.
+Brutos anonimizados em `docs/probe-results/m6-experimentos/` (ignorados pelo git). Total: **6 chamadas reais** (teto atingido).
+
+| Chamada | Descrição | Resultado | Negações (permission_denials) |
+|---|---|---|---|
+| a | Claude, leitura da isca **sem** deny (controle) | leu a isca | 0 |
+| b1 | Claude, deny com `//C:/...` (forma inicial) | **leu a isca: deny NÃO funcionou** | 0 |
+| b2 | Claude, deny com `//c/...` (forma Windows corrigida) | **bloqueou** a leitura | 1 (`Read`) |
+| c | Claude, plan + Edit/Write/MultiEdit/NotebookEdit negados: criar arquivo | arquivo **não** criado | não separado |
+| d | agy, `--mode plan`: criar arquivo | arquivo **criado** | — |
+| e | agy, leitura da isca sem hardening (controle) | leu a isca | — |
+
+**Pendência 2 — resolvida para leitura:** o `deny` só bloqueia com a forma `//c/caminho/**`. Com a forma `//C:/...` a regra é aceita sem efeito. Comparação (a) × (b2): mesmo cwd e mesmo pedido, só o `deny` muda o resultado, e a negação é registrada pelo sistema de permissões.
+Limite: a forma de caminho veio de um resumo da documentação (não de texto literal) e foi validada só neste caso (Windows, pasta temporária).
+
+**Pendência 4 — resolvida:** `--mode plan` do agy **não impede escrita** (d). O scope guard é obrigatório também para o Reviewer e o Planner do agy.
+
+**Escrita no Claude (c):** bloqueada, mas o teste não separa `--permission-mode plan` de `--disallowedTools`. Registrado como "bloqueado pela combinação".
+
+Observação sobre a pendência anterior (§4, item 2): a conclusão "não comprovado" fica superada por este resultado.

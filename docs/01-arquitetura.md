@@ -156,12 +156,17 @@ Camadas de reforço, da mais forte para a mais fraca:
 2. **Hardening de permissões da CLI** (validar no M0 o que cada CLI suporta):
    - Claude: `--settings <json gerado por run>` com regras `deny` de Read/Edit/Write/Bash sobre os caminhos proibidos
      (sufixo oposto e checkouts sem sufixo não autorizados). Também restringir `--allowedTools` por papel (Reviewer sem Edit/Write).
-     **Status (M0):** o efeito do `deny` **não está comprovado** (o confinamento padrão ao cwd já negou a leitura no controle).
-     O M6 deve testar com `--add-dir` na pasta proibida. Como o cwd é a raiz do workspace (contém as duas worktrees), o `deny` é necessário.
+     **Status (M6, comprovado para leitura):** o `deny` **funciona** quando o caminho segue a forma `//c/caminho/**`
+     (Windows: unidade minúscula, sem dois pontos). Com `//C:/caminho/**` a regra **não** bloqueou (a leitura passou).
+     Controle sem `deny`, mesmo cwd: leitura permitida. Com `deny`: leitura negada, com `permission_denials` registrando o `Read`.
+     Escrita: `--disallowedTools Edit,Write,MultiEdit,NotebookEdit` + `--permission-mode plan` bloqueou a criação de arquivo (c), sem separar
+     qual dos dois bloqueou. Limite: o `deny` cobre só os caminhos listados; o cwd (raiz) contém as duas worktrees, então o deny é necessário.
+     Forma de caminho baseada em resumo da documentação, validada só neste caso (Windows, pasta temporária).
    - Antigravity: **sem hardening efetivo.** Validado no M0: `--sandbox` **não bloqueia leitura** (o agente leu uma pasta proibida).
      Por isso o **scope guard (item 3) é obrigatório** para todo papel que roda no `agy`, e não é opcional como proteção complementar.
-     Pendência do M6: validar se `--mode plan` impede **escrita** (o Reviewer depende disso). Enquanto não validado, o Reviewer do `agy`
-     é tratado como "escrita possível" e a violação é detectada pelo scope guard.
+     **Resultado do M6 (pendência 4):** `--mode plan` do `agy` **NÃO impede escrita**: o agente criou um arquivo na pasta temporária (d).
+     Logo, o Reviewer (e o Planner) do `agy` **não são somente leitura** de fato. O scope guard é a única barreira para escrita no `agy`.
+     Controle (e): o agy leu a isca sem nenhum hardening, confirmando que não há camada efetiva de leitura no `agy`.
 3. **Scope guard (verificação pós-fato)** — obrigatório:
    - Antes/depois de cada chamada, snapshot de `git status --porcelain` + `git rev-parse HEAD` dos checkouts **sem sufixo** e das worktrees da **própria** pista.
    - Qualquer diferença nos checkouts sem sufixo sem autorização ⇒ `needs_user: scope_violation` (não tentar desfazer sozinho).
