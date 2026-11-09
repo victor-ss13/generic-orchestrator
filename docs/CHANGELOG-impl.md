@@ -283,3 +283,10 @@ Zero chamadas reais a `claude -p` / `agy -p`. O M7b (primeira execução real su
 - (10) **Política de retenção do patch de segurança** (M10): hoje nada é apagado; cada chamada somente leitura gera um patch (até ~32 MiB de cópias). Decidir a limpeza (por idade ou ao `done`).
 - Novas: cooldown de pista após cota (M9); `resume` sem confirmação após violação (avaliar `--force`/confirmação no M10); `lane release` não avisa se a tarefa dona tem locks/patches (M10).
 - Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00` (sem mudança).
+
+**Respostas do usuário para o M7b (registradas ao fim do M7a; o M7b NÃO foi iniciado)**
+1. Ambiente: o workspace real do GenialClin e as CLIs logadas estão em **outro computador**, não neste. Nenhum `doctor` foi rodado no real; o M7b só pode começar quando houver acesso a esse ambiente (sessão nova lá). O plano B do prompt por arquivo continua sem decisão (depende de lá haver `.exe` ou só shim `.cmd`; no M0 e no M2 eram `.exe`).
+2. Tarefa real: tipo **comentário/documentação XML** em uma classe do backend (.NET), sem migration, sem banco, sem pastas compartilhadas. **O texto exato e a classe ainda não foram informados**: pedir antes do `--dry-run`.
+3. Worktrees da pista do Claude: o usuário **não tem certeza** de que estão na branch certa e sem alterações pendentes. Conferir com `orchestra doctor` (somente leitura, com autorização) e `lane status` antes do `run`.
+4. Teto da primeira rodada: **12 chamadas reais, sem Opus** (`--tier 2`, escalada limitada a Haiku e Sonnet; parar e reportar se o teto ou uma violação ocorrer).
+5. Regras do pipeline do GenialClin: **os rótulos do M6 bastam por ora** (`src/core/rotulos.ts`); nenhuma leitura adicional foi autorizada. Conferir os rótulos no outro computador antes do M7b e ajustar se divergirem.
