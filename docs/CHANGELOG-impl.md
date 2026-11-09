@@ -134,9 +134,45 @@
 - Prompt do agy por argv: o shim `.cmd` recusa prompts com aspas ou `%`. O caso real (`agy.exe`) não tem esse limite. O plano B (prompt por arquivo) continua pendente para o caso de só haver shim.
 
 **Pendências**
-- Pendências 1 e 3 (acima): 4 chamadas reais no total (2 `claude` e 2 `agy`), aguardando sua autorização.
+- **Resultado do smoke (4 chamadas reais, autorizadas; detalhes anonimizados em `docs/probe-results/RESUMO.md` §8):**
+  - Pendência 3 (isolamento do Claude): `--setting-sources project,local` **mantido**. Contexto total ~40% menor (~38,8 mil → ~23,4 mil tokens); o `CLAUDE.md` do workspace continua carregado (resposta com código sintético nas duas condições). Modelo pedido usado. **Limitação:** o modelo pedido (Haiku) é igual ao global, então não discrimina o global; fica em aberto para o M6 ou para uma chamada extra com outro modelo.
+  - Pendência 1 (`--model` + `--effort` no agy): **aceito e mesma forma**, sem conclusão de equivalência (o agy não informa o modelo usado).
+- Scripts de smoke corrigidos durante a execução: prompt agora vai ao stdin do processo (`execFile` ignora `input`). As duas tentativas que falharam antes disso não chegaram à API.
+- Pendência 2 (efeito do `deny`) e pendência 4 (`--mode plan` do agy): M6, sem mudança.
 - Pendências 2 e 4: M6. Pendência 5: M9 (`TODO(quota-real)`; o padrão de cota do agy é provisório e aparece nos fakes).
 - Plano B do prompt do agy por arquivo (baixa prioridade): só importa se a máquina tiver apenas shim `.cmd` do agy. Hoje o `agy.exe` é usado.
 - Commit do M3: autorizado e feito (ver histórico).
 
-**Próximo:** M4 (classificador e roteador). Não iniciado.
+## Smoke do M3 (registrado; resultados anonimizados em `docs/probe-results/RESUMO.md` §8)
+
+- Pendência 3 (isolamento do Claude): `--setting-sources project,local` **mantido**. Contexto total ~40% menor (~38,8 mil → ~23,4 mil tokens), `CLAUDE.md` do workspace continua carregado. Limitação de (b): o modelo pedido (Haiku) é igual ao global, então não discrimina; fica para o M6 ou uma chamada extra com outro modelo.
+- Pendência 1 (`--model` + `--effort` no agy): **aceito e mesma forma**. Equivalência não concluída.
+- Brutos em `docs/probe-results/m3-smoke/` (ignorados pelo git).
+
+## M4 — Classificador e roteador (concluído)
+
+**Feito**
+- `src/core/router.ts`: `resolverRota(tier)` (provider, modelo, esforço, pista = ferramenta, D5/D6); `rotaDeFallback` (tier 4 → Claude Sonnet, pista claude); `proximoDegrau` (D13: sobe o esforço até `maxEffort` e só depois troca de tier, sempre na mesma ferramenta).
+- `src/core/classifier.ts`: schema da 02 §5 (zod estrito); prompt sem leitura de arquivos, cwd neutro dentro do `stateDir`; **`--tier` pula a chamada** e não aplica pisos (01 §4); validação; **1 reprompt** só para formato inválido (`bad-output` ou JSON que falha no schema); demais erros (auth, quota, timeout...) vão direto ao fallback; fallback = `routing.defaultTier` (4). Pisos aplicados pelo código (máximo entre o tier e cada piso), com registro do que foi aplicado; repos desconhecidos são descartados e registrados; duplicados removidos.
+- `src/providers/index.ts`: `criarProviders(cfg)`.
+- `orchestra classify <descricao> [--tier n] [--workspace dir]`: imprime o JSON; `--tier` inválido sai com 1; fallback imprime aviso no stderr.
+- `test/fixtures/classifier-samples.json`: 10 tarefas de exemplo com `tierEsperado` como **rascunho** do autor.
+- Testes: 127 no total. Unidade: pisos (tabela), caminhos do classificador (forçado, modelo, reprompt, fallback, auth, bad-output, JSON em texto, cwd neutro), roteamento e escalada (tabelas). Integração: classificador com o provider real do agy e a CLI falsa.
+
+**Decisões**
+- Régua de tiers no prompt é **provisória** (02 §5); ajustar com as amostras.
+- Fallback não reprompta em erro de execução: reprompt só quando a resposta chegou e não obedeceu ao formato.
+- Esforço só existe no agy nesta fase; `effort` no Claude é recusado com erro (`bad-input`) em vez de ignorado.
+
+**Descoberta importante (reforça a prioridade do plano B)**
+- O prompt do classificador é multilinha. Com **shim `.cmd` apenas**, o `cmd.exe` não aceita quebra de linha em argv: o agy **não consegue rodar o pipeline** nesse cenário. Testado (`providers.test.ts`). O prompt por arquivo deixa de ser "baixa prioridade" para ambientes só-shim; continua baixa prioridade enquanto `agy.exe` existir (é o caso atual).
+
+**Testes do classificador real (não executados)**
+- Conjunto de 10 tarefas contra o Flash real: **10 chamadas** (uma por tarefa), mais **até 10 reprompts** se alguma resposta não obedecer ao formato (só nesse caso). Total: 10 a 20 chamadas do `gemini-3.8-flash-low`. **Aguarda autorização.**
+
+**Pendências**
+- Pendências 2 e 4: M6. Pendência 5: M9 (quota real; padrão provisório nos fakes).
+- Pendência 1 e 3: registradas no smoke (acima). Ponto (b) do isolamento em aberto.
+- Commit do M4: aguardando autorização.
+
+**Próximo:** M5 (estado, eventos e pistas). Não iniciado.

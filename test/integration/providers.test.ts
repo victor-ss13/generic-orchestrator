@@ -187,6 +187,12 @@ describe('provider antigravity × fake', () => {
     expect(r.error?.kind).toBe('bad-input');
   });
 
+  it.skipIf(process.platform !== 'win32')('prompt com quebra de linha no shim .cmd é recusado (limite do cmd.exe): bad-input', async () => {
+    // Prompt multilinha não passa pela linha de comando do cmd.exe. Por isso o plano B (prompt por arquivo) importa só com shim.
+    const r = await agy.run(req('ok', { model: 'gemini-3.8-flash', effort: 'low', prompt: 'linha um\nlinha dois' }, 'shim-nl'));
+    expect(r.error?.kind).toBe('bad-input');
+  });
+
   it('binário inexistente → cli-missing', async () => {
     const p = criarProviderAgy(join(raiz, 'nao-existe-agy'));
     const r = await p.run(req('ok', { model: 'gemini-3.8-flash', effort: 'low' }, 'missing'));

@@ -1,0 +1,15 @@
+{
+  "_nota": "10 tarefas de exemplo para o M4. O 'tierEsperado' é um RASCUNHO do autor, a ser revisado; serve para medir o acerto do classificador (Flash real) quando autorizado. Nomes de repos seguem o exemplo do GenialClin.",
+  "tarefas": [
+    { "id": 1, "descricao": "Ajustar a cor do botão de login no front (um arquivo de estilo).", "tierEsperado": 1, "repos": ["front"] },
+    { "id": 2, "descricao": "Corrigir um typo no título da tela de agendamento no front.", "tierEsperado": 1, "repos": ["front"] },
+    { "id": 3, "descricao": "Adicionar o campo 'observação' ao formulário de cadastro do paciente, só no front Angular.", "tierEsperado": 2, "repos": ["paciente"] },
+    { "id": 4, "descricao": "Criar um endpoint GET de consultas por período no backend, com testes.", "tierEsperado": 3, "repos": ["backend"] },
+    { "id": 5, "descricao": "Adicionar uma coluna nova na tabela de pacientes do backend, com migration EF Core.", "tierEsperado": 4, "repos": ["backend"], "needsSchemaChange": true },
+    { "id": 6, "descricao": "Refatorar o serviço de agendamento do backend para o padrão de repositório, sem mudar a API.", "tierEsperado": 5, "repos": ["backend"] },
+    { "id": 7, "descricao": "Trocar o fluxo de autenticação por refresh token em front e backend.", "tierEsperado": 5, "repos": ["front", "backend"], "crossRepo": true },
+    { "id": 8, "descricao": "Ajustar o worker de integração para tratar retry com backoff exponencial.", "tierEsperado": 3, "repos": ["worker"] },
+    { "id": 9, "descricao": "Corrigir o cálculo de idade do paciente na API e na tela de cadastro.", "tierEsperado": 5, "repos": ["backend", "front"], "crossRepo": true },
+    { "id": 10, "descricao": "Redesenhar a comunicação por eventos entre o backend e o worker, trocando a fila.", "tierEsperado": 6, "repos": ["backend", "worker"], "crossRepo": true }
+  ]
+}

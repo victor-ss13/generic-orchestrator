@@ -107,7 +107,8 @@ export function classificarErroClaude(input: {
   return { kind: 'unknown', message: `saída inesperada (exit ${input.exitCode})` };
 }
 
-export function criarProviderClaude(bin: string): Provider {
+/** `prefixo`: ver criarProviderAgy (só testes). */
+export function criarProviderClaude(bin: string, prefixo: string[] = []): Provider {
   return {
     id: 'claude',
     async run(req: RunRequest): Promise<RunResult> {
@@ -121,7 +122,7 @@ export function criarProviderClaude(bin: string): Provider {
 
       const p = await runProcess({
         bin,
-        args,
+        args: [...prefixo, ...args],
         cwd: req.cwd,
         stdin: req.prompt,
         timeoutMs: req.timeoutMs,

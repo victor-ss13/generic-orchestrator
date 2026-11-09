@@ -141,7 +141,11 @@ export function classificarErroAgy(input: {
   return { kind: 'unknown', message: (input.json.error || linha?.short_error || 'erro desconhecido').slice(0, 300) };
 }
 
-export function criarProviderAgy(bin: string): Provider {
+/**
+ * `prefixo` são argumentos fixos antes dos da CLI (usado só nos testes, para rodar `node <fake>`
+ * sem passar pelo shim .cmd). Em produção fica vazio: o bin vem da config.
+ */
+export function criarProviderAgy(bin: string, prefixo: string[] = []): Provider {
   return {
     id: 'antigravity',
     async run(req: RunRequest): Promise<RunResult> {
@@ -161,7 +165,7 @@ export function criarProviderAgy(bin: string): Provider {
 
       const p = await runProcess({
         bin,
-        args,
+        args: [...prefixo, ...args],
         cwd: req.cwd,
         timeoutMs: req.timeoutMs,
         env: { ...process.env, ...(req.env ?? {}) },

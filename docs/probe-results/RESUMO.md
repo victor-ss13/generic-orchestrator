@@ -93,3 +93,36 @@ Há variantes `-low/-medium/-high` no `agy` e existe `--effort`; a escolha do n�
 - `agy`: texto final está em `response` (não em texto puro); não há custo; erro de timeout via exit 3 + `AGY_ERROR:` no stderr.
 - `agy`: stdin **não** é lido com `-p -`. Usar argv.
 - `agy --sandbox`: **não** bloqueia leitura. Não é hardening.
+
+## 8. Smoke do M3 (chamadas reais autorizadas, 2026-11-09)
+
+Brutos anonimizados em `docs/probe-results/m3-smoke/` (fora do git). Aqui, só o resumo.
+
+### Pendência 3 — isolamento de configuração do Claude (2 chamadas)
+
+Mesmo prompt, mesmo modelo pedido explicitamente (`--model claude-haiku-5-5`), mesmo workspace descartável com um `CLAUDE.md` contendo um código sintético.
+Sem isolamento vs. com `--setting-sources project,local`.
+
+| Critério | Sem isolamento | Com isolamento | Conclusão |
+|----------|----------------|----------------|-----------|
+| (a) Contexto total (criação + leitura de cache + entrada), em tokens | ~38.800 | ~23.400 | **~40% menos contexto** com isolamento. Métrica independente da ordem das chamadas |
+| (a') Custo de lista da API | ~US$ 0,0051 | ~US$ 0,0015 | Menor, mas afetado pelo cache da primeira chamada; usar só como referência |
+| (b) Modelo usado (`modelUsage`) | só `claude-haiku-5-5` | só `claude-haiku-5-5` | Modelo pedido é usado. **Não discrimina** do `model: haiku` global, porque ambos são Haiku (ver limitação) |
+| (c) Resposta que depende do `CLAUDE.md` do workspace | respondeu o código | respondeu o código | **O `CLAUDE.md` continua carregado com o isolamento** |
+
+**Limitações registradas:**
+- (b) não prova que o `model: haiku` global foi ignorado, porque o global é o mesmo modelo pedido. Para discriminar, seria preciso um segundo modelo (chamada extra não autorizada).
+- A ordem das chamadas afeta o cache (a segunda reaproveita parte da primeira); por isso a comparação usa o contexto total.
+- Os plugins de terceiros não aparecem nesse teste diretamente (o hook de `SessionStart` não foi contado); a redução de contexto é o indicador indireto.
+
+**Veredito:** `--setting-sources project,local` é mantido como isolamento (reduz contexto e preserva o `CLAUDE.md`). Pendência 3 **parcialmente confirmada**; o ponto (b) fica em aberto para o M6 ou para uma chamada extra com outro modelo.
+
+### Pendência 1 — `--model` + `--effort` no agy (2 chamadas)
+
+- ID completo (`gemini-3.8-flash-low`): `status: SUCCESS`, resposta presente, mesmas chaves.
+- Base + `--effort low` (`gemini-3.8-flash --effort low`): `status: SUCCESS`, resposta presente, mesmas chaves.
+- **Registro: aceito e mesma forma.** Não se conclui equivalência, porque a saída do agy não informa o modelo usado.
+
+### Tentativas sem consumo
+
+Duas tentativas iniciais do experimento de isolamento falharam antes de chegar à API (o prompt não era enviado ao stdin, erro "Input must be provided"). Nenhuma chamada foi cobrada; o erro foi corrigido no script.
