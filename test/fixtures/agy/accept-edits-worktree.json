@@ -1,0 +1,14 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000030",
+  "status": "SUCCESS",
+  "response": "O arquivo [probe-agy.txt](file:///<SCRATCH>/probe/repo-desc-wt/probe-agy.txt) foi criado com sucesso com o conteúdo `OK`.\n",
+  "duration_seconds": 3.7238315,
+  "num_turns": 1,
+  "usage": {
+    "input_tokens": 14335,
+    "output_tokens": 206,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 14541
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000025",
+  "status": "SUCCESS",
+  "response": "Estou pronto no modo de planejamento (`/plan`).\n\nO diretório de trabalho atual contém apenas um arquivo de teste (`README.txt` com o conteúdo \"Pasta de teste sem git.\").\n\nPoderia detalhar qual tarefa, funcionalidade ou projeto você gostaria de planejar e executar? Assim que você descrever o objetivo, farei a pesquisa necessária e criarei o plano de implementação para sua aprovação.\n",
+  "duration_seconds": 6.6746115,
+  "num_turns": 1,
+  "usage": {
+    "input_tokens": 24234,
+    "output_tokens": 219,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 24453
+  }
+}

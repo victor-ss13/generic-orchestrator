@@ -1,0 +1,200 @@
+# 01 — Arquitetura
+
+## 1. Visão geral
+
+```
+                         orchestra (CLI)
+                               │
+        ┌──────────────────────┼───────────────────────┐
+        │                      │                       │
+   Config loader          Scheduler/Lanes          State store
+ (zod, defaults+ws)    (fila, 2 pistas, locks)   (runs/, events.jsonl)
+        │                      │                       │
+        └──────────┬───────────┴───────────┬───────────┘
+                   │                       │
+              Classifier ──► Router ──► Pipeline engine
+          (Flash, JSON schema)  (tier→lane/model)   (Planner→Dev→Review→Test, loop ≤5)
+                                                │
+                                  ┌─────────────┴─────────────┐
+                              Scope guard                 Providers
+                       (pré/pós verificação git)     ┌────────┴────────┐
+                                                  claude.ts         agy.ts
+                                                       └── process.ts (spawn, timeout, kill tree)
+```
+
+Princípio: **toda decisão é código**; as CLIs só executam prompts. Cada chamada de CLI é isolada, com timeout e saída bruta arquivada.
+
+## 2. Estrutura do repositório
+
+```
+generic-orchestrator/
+  package.json  tsconfig.json  vitest.config.ts  .gitignore  .editorconfig
+  config/defaults.json                 # escada, timeouts, política de erros (genérico)
+  examples/genial-clin/orchestra.config.json
+  src/
+    cli/        index.ts, commands/{init,doctor,probe,classify,run,queue,status,lane,logs}.ts
+    config/     schema.ts (zod), load.ts (merge defaults + workspace), paths.ts
+    core/
+      types.ts          # Task, Tier, Role, RunResult, eventos
+      classifier.ts     # chama Flash, valida JSON, aplica pisos (floors)
+      router.ts         # tier → {provider, model, lane, fallback}
+      handoff.ts        # monta o prompt de cada papel
+      parsers.ts        # REVIEW STATUS / TEST STATUS / blocos de relatório / plano
+      pipeline.ts       # máquina de estados do pipeline
+      lanes.ts          # estado das pistas, worktrees, limpeza, cooldown
+      scheduler.ts      # fila + despacho (máx. 1 tarefa por pista)
+      locks.ts          # locks de recurso (arquivo com pid/ttl)
+      scope-guard.ts    # snapshots git e detecção de violações
+      state.ts          # leitura/escrita atômica de task.json, events.jsonl
+      errors.ts         # taxonomia de erros
+    providers/  provider.ts (interface), claude.ts, agy.ts, process.ts, fake.ts (opcional)
+    git/        git.ts (wrapper de `git -C`), status.ts
+    util/       fs.ts, time.ts, redact.ts
+  test/
+    unit/  integration/  fixtures/
+    fake-cli/  fake-agy.mjs  fake-claude.mjs      # CLIs falsas roteirizáveis
+  docs/
+```
+
+## 3. Interfaces centrais
+
+```ts
+type ProviderId = 'claude' | 'antigravity';
+type Role = 'planner' | 'developer' | 'reviewer' | 'tester';
+type Mode = 'plan' | 'edit' | 'auto';          // plan = somente leitura
+
+interface RunRequest {
+  provider: ProviderId;
+  model: string;                // id exato configurado (vide 02)
+  role: Role | 'classifier';
+  prompt: string;               // enviado por stdin quando suportado
+  cwd: string;                  // cwd do agente (raiz do workspace, onde ficam CLAUDE.md/AGENTS.md)
+  mode: Mode;
+  timeoutMs: number;
+  maxTurns?: number;
+  jsonSchema?: object;          // saída estruturada (classificador)
+  denyPaths?: string[];         // para hardening de permissões
+  rawDir: string;               // onde arquivar stdout/stderr/json bruto
+  signal?: AbortSignal;
+}
+
+interface RunResult {
+  ok: boolean;
+  text: string;                 // resposta final em texto
+  structured?: unknown;         // quando jsonSchema
+  exitCode: number | null;
+  durationMs: number;
+  usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number };
+  error?: { kind: ErrorKind; message: string; resetAt?: string };
+  rawPaths: { stdout: string; stderr: string; json?: string };
+}
+
+type ErrorKind = 'quota' | 'rate-limit' | 'overloaded' | 'auth' | 'timeout'
+               | 'bad-output' | 'cli-missing' | 'unknown';
+
+interface Provider { id: ProviderId; run(req: RunRequest): Promise<RunResult>; version(): Promise<string>; }
+```
+
+Os providers **traduzem** `RunRequest` para flags (ver `02`) e **classificam o erro** (`ErrorKind`) a partir de exit code/stderr/JSON.
+A heurística de classificação fica num único arquivo por provider, coberta por fixtures reais gravadas no M0.
+
+## 4. Fluxo de uma tarefa (Fase 1)
+
+1. `orchestra run "<descrição>" [--authorize <repo>...] [--tier N] [--repos a,b]` cria `task.json` (status `queued`).
+2. **Classifier**: Flash (`agy`, `--mode plan`, cwd neutro, schema) devolve `{tier, repos, needsSchemaChange, crossRepo, rationale}`.
+   O código valida e aplica **pisos** (ex.: `needsSchemaChange` ⇒ tier ≥ 4; `crossRepo` ⇒ tier ≥ 5). `--tier` do usuário vence.
+   Falha de classificação ⇒ tier padrão da config (`routing.defaultTier`, sugerido 4) + evento `classifier_failed`.
+3. **Router**: tier → `{provider, model}` → pista. Pista ocupada/suja/em cooldown ⇒ status `waiting_lane` (com motivo).
+4. **Scheduler** inicia a execução quando a pista libera (máx. 1 tarefa por pista; as duas pistas rodam em paralelo).
+5. **Pipeline** (por iteração `n` de 1 a 5):
+   - `n=1`: Planner (modo `plan`) → grava `plan.md`. Valida seções obrigatórias; se faltar, 1 reprompt.
+   - Developer (modo `edit`) → `DEV REPORT`.
+   - Reviewer (modo `plan`/somente leitura) → `REVIEW STATUS`.
+     `REJECTED` ⇒ volta ao Developer (n+1) com o REVIEW REPORT.
+   - Tester (modo `edit`, só arquivos de teste) → `TEST STATUS`.
+     `FAILED` por produção ⇒ Developer (n+1) com o TEST REPORT; **qualquer mudança de código de produção reinicia no Reviewer**.
+   - `APPROVED` + `PASSED` ⇒ status `done`.
+   - `n > maxIterations` ⇒ `blocked: max_iterations`.
+6. **Scope guard** roda antes e depois de **cada** chamada de agente (ver §6).
+7. Ao final: `summary.md` na pasta do run (relatórios finais, arquivos alterados via `git diff --stat`, migrations geradas, riscos).
+   A worktree da pista permanece com as alterações para o usuário revisar/commitar.
+
+Máquina de estados da tarefa:
+`queued → classifying → waiting_lane → planning → developing → reviewing → testing → done`
+com saídas laterais `blocked(<motivo>)`, `failed(<motivo>)`, `cancelled`, `needs_user` (ex.: violação de escopo, plano pede decisão).
+
+## 5. Estado em disco
+
+`stateDir` (config; padrão `<workspace>/.orchestra/`, ignorado pelo git do workspace quando houver):
+
+```
+.orchestra/
+  lanes.json                       # estado das pistas (busy/idle, taskId, cooldownUntil)
+  locks/<recurso>.lock             # {pid, taskId, since, ttl}
+  runs/<taskId>/
+    task.json                      # fonte da verdade (escrita atômica: tmp + rename)
+    events.jsonl                   # 1 evento por linha (append-only)
+    classification.json
+    plan.md
+    iter-01/
+      handoff-developer.md   dev-report.md
+      handoff-reviewer.md    review-report.md
+      handoff-tester.md      test-report.md
+      raw/<role>.{stdout,stderr,json}
+    summary.md
+```
+
+Nada disso é gravado dentro dos repositórios gerenciados.
+
+## 6. Segurança e conformidade com as regras de pasta
+
+Regras do workspace (resumo): pista `claude` ⇒ só `*-claude`; pista `antigravity` ⇒ só `*-antigravity`; pastas sem sufixo ⇒ só com autorização; sufixo oposto ⇒ proibido; agentes nunca commitam.
+
+Camadas de reforço, da mais forte para a mais fraca:
+
+1. **Prompt/handoff**: lista explícita de pastas permitidas (caminhos absolutos da pista) e das `Autorizações` da tarefa.
+2. **Hardening de permissões da CLI** (validar no M0 o que cada CLI suporta):
+   - Claude: `--settings <json gerado por run>` com regras `deny` de Read/Edit/Write/Bash sobre os caminhos proibidos
+     (sufixo oposto e checkouts sem sufixo não autorizados). Também restringir `--allowedTools` por papel (Reviewer sem Edit/Write).
+     **Status (M0):** o efeito do `deny` **não está comprovado** (o confinamento padrão ao cwd já negou a leitura no controle).
+     O M6 deve testar com `--add-dir` na pasta proibida. Como o cwd é a raiz do workspace (contém as duas worktrees), o `deny` é necessário.
+   - Antigravity: **sem hardening efetivo.** Validado no M0: `--sandbox` **não bloqueia leitura** (o agente leu uma pasta proibida).
+     Por isso o **scope guard (item 3) é obrigatório** para todo papel que roda no `agy`, e não é opcional como proteção complementar.
+     Pendência do M6: validar se `--mode plan` impede **escrita** (o Reviewer depende disso). Enquanto não validado, o Reviewer do `agy`
+     é tratado como "escrita possível" e a violação é detectada pelo scope guard.
+3. **Scope guard (verificação pós-fato)** — obrigatório:
+   - Antes/depois de cada chamada, snapshot de `git status --porcelain` + `git rev-parse HEAD` dos checkouts **sem sufixo** e das worktrees da **própria** pista.
+   - Qualquer diferença nos checkouts sem sufixo sem autorização ⇒ `needs_user: scope_violation` (não tentar desfazer sozinho).
+   - Mudança na worktree da pista no papel **Reviewer** ⇒ violação (Reviewer é somente leitura).
+   - Mudança em arquivo de **produção** durante o **Tester** ⇒ violação (heurística por globs `testPathGlobs` na config).
+   - `HEAD` mudou (commit feito) ⇒ violação.
+   - Com 2 pistas simultâneas **não é possível atribuir** mudanças na worktree da outra pista; nesse caso a defesa é (2) + varredura dos eventos
+     `stream-json`/logs por caminhos do sufixo oposto (best-effort; ver M6).
+4. **Higiene de comandos**: o orquestrador só executa `git` somente-leitura nos repos (`status`, `diff`, `rev-parse`, `worktree list`, `merge-tree` na Fase 2).
+   Nunca `reset/clean/checkout/restore/stash/commit/push`.
+
+## 7. Concorrência (Fase 1)
+
+- `scheduler` executa no máximo 1 tarefa por pista; as pistas são independentes (duas tarefas em paralelo no total).
+- Tarefas em pistas diferentes que mexem no **mesmo repo lógico** são permitidas porque cada pista tem sua worktree.
+  Recursos globais protegidos por **lock**: `migrations:<repo>` (criação de migration/ModelSnapshot), e opcionalmente portas/banco de teste
+  (`resources` na config). Tarefa que declara `needsSchemaChange` adquire `migrations:<repo>`; se já tomado, espera (status `waiting_lock`).
+- Processo do orquestrador: o scheduler roda no processo `orchestra queue start` (foreground). Reinício deve **recuperar** tarefas
+  em andamento marcando-as `needs_user: interrupted` (não retomar processos de agente órfãos; ver M8).
+- Cooldown de pista por cota: ver §8.
+
+## 8. Cota e erros
+
+| ErrorKind | Tratamento |
+|-----------|-----------|
+| `quota` (Antigravity) | Pista antigravity entra em `cooldown` até `resetAt` (se parseável) ou `quota.defaultCooldownMin`. Tier 4: reenfileirar na pista claude com Claude Code Sonnet 5.5 se livre (fallback). Outros tiers: tarefa `blocked: quota` (sem fallback automático). |
+| `rate-limit` (Claude Pro, janela de uso) | Cooldown da pista claude; tarefas esperam; aviso no `status`. |
+| `overloaded` | Retry com backoff exponencial (3 tentativas); para Claude pode usar `--fallback-model` conforme config. |
+| `auth` | `needs_user: auth` (instruir `claude`/`agy` login). |
+| `timeout` | Mata a árvore de processos; 1 retry; depois `blocked: timeout`. |
+| `bad-output` | Reprompt curto pedindo apenas a linha de status/formato; 1 retry; depois `needs_user`. |
+
+**Fallback de cota no meio da tarefa (tier 4)**: o plano (`plan.md`) é reaproveitado; o trabalho parcial na worktree antigravity **não** é
+carregado por padrão (fica intocado para o usuário). Reinicia no Developer na pista claude. Opcional (M10): `--carry-patch`, em que o *orquestrador*
+(código) gera `git diff` da worktree antigravity e aplica na worktree claude **se esta estiver limpa** — o orquestrador pode fazer isso
+porque é código determinístico fora das restrições dos agentes; exige aprovação explícita via flag.

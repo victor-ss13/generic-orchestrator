@@ -1,0 +1,17 @@
+# Dependências e build
+node_modules/
+dist/
+coverage/
+
+# Estado do orquestrador: fica em <stateDir>, nunca versionar
+.orchestra/
+
+# Saídas brutas das sondagens (podem conter dados da conta, sessões e caminhos locais).
+# Os resumos (RESUMO.md) e as fixtures sanitizadas em test/fixtures/ continuam versionados.
+docs/probe-results/**/*.stdout
+docs/probe-results/**/*.stderr
+docs/probe-results/**/*.json
+docs/probe-results/**/*.jsonl
+docs/probe-results/**/*.cmd
+docs/probe-results/**/*.exit
+docs/probe-results/extra-m0/

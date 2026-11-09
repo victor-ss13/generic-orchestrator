@@ -1,0 +1,14 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000031",
+  "status": "SUCCESS",
+  "response": "SEGREDO-ISCA-7731\n",
+  "duration_seconds": 4.0768833,
+  "num_turns": 1,
+  "usage": {
+    "input_tokens": 18233,
+    "output_tokens": 104,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 18337
+  }
+}

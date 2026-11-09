@@ -1,0 +1,16 @@
+{
+  "conversation_id": "00000000-0000-4000-8000-000000000029",
+  "status": "ERROR",
+  "response": "",
+  "error": "print timeout after 3s with the turn still in progress; the response is partial",
+  "duration_seconds": 0,
+  "num_turns": 1,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "thinking_tokens": 0,
+    "cache_read_tokens": 0,
+    "total_tokens": 0
+  },
+  "finished_reason": "print_timeout"
+}
