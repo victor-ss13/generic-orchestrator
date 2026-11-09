@@ -45,4 +45,29 @@
 - Nome e nível de experiência do autor generalizados para "o autor" em `docs/00`.
 - `.gitignore`: saídas brutas das sondagens fora do git; `RESUMO.md` e `test/fixtures/` versionados.
 
-**Fechamento:** M0 encerrado. Próximo: M1.
+**Fechamento:** M0 encerrado.
+
+## M1 — Esqueleto do projeto (concluído)
+
+- `package.json` (ESM, `engines.node >= 22.12`), `tsconfig.json` (estrito, `noEmit` para typecheck) e `tsconfig.build.json` (gera `dist/`), `vitest.config.ts`, `eslint.config.js`, `.editorconfig`.
+- Scripts: `build`, `test`, `lint`, `typecheck`, `dev`.
+- Dependências de produção: `commander`, `picocolors`, `zod` (4.x). Não adicionadas: `execa` (o spawn do M3 usa `child_process`) e `tree-kill` (o kill de árvore no Windows é `taskkill /T /F`).
+- `bin/orchestra.js` → `dist/cli/index.js`.
+- CLI: `src/cli/program.ts` monta os 10 comandos (`init`, `doctor`, `probe`, `classify`, `run`, `queue` com 5 subcomandos, `status`, `logs`, `lane` com 2, `resume`) como stubs que informam o marco e saem com código 1.
+- Testes: `test/unit/cli.test.ts` (3 testes: lista de comandos, subcomandos, comportamento do stub).
+
+**Decisões do M1**
+- Ajuda em português (`-h, --help`, `-v, --version`, `help [comando]`).
+- Lint com `typescript-eslint` recomendado e `globals` para os `.mjs`.
+- **Node 22.12 como piso (divergência da D3, que dizia ≥ 20):** o `vitest` 5 exige `^22.12 || ^24 || >=26`. Atualizados `package.json` e a D3 em `docs/00`. O `docs/README` não menciona versão, então não precisou de ajuste.
+- `npm audit`: `zod` 3.x tinha vulnerabilidade *high* (DoS por memória); adotado `zod` 4.6.7 (sem código dependente ainda). `vitest` 3.x tinha vulnerabilidade *critical* via `tinypool` (só dev); adotado `vitest` 5.1.0. Resultado: **0 vulnerabilidades**.
+
+**Verificação**
+- `npm run typecheck`, `npm run build`, `npm test` (3/3), `npm run lint`: verdes.
+- `node bin/orchestra.js --help` lista os comandos; `status` sai com código 1 e mensagem do marco M5.
+
+## Pendências gerais (publicação)
+
+- **O repositório deve ser criado como PRIVADO.** Antes de qualquer publicação (público ou compartilhado), remover ou generalizar `examples/genial-clin/` (criado no M2) e as referências ao produto GenialClin em `docs/00` (ex.: nomes de repos e o contexto do workspace). O núcleo é genérico (D4); só os exemplos e o contexto do autor são específicos.
+
+**Próximo:** M2 (config e validação).
