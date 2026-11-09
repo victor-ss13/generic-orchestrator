@@ -126,3 +126,35 @@ Sem isolamento vs. com `--setting-sources project,local`.
 ### Tentativas sem consumo
 
 Duas tentativas iniciais do experimento de isolamento falharam antes de chegar à API (o prompt não era enviado ao stdin, erro "Input must be provided"). Nenhuma chamada foi cobrada; o erro foi corrigido no script.
+
+## 9. Calibração do classificador (Flash real, fecha o M4) e ponto (b) do isolamento
+
+Brutos anonimizados em `docs/probe-results/m4-calibracao/` (ignorados pelo git). Uma rodada, 10 chamadas, 0 reprompts.
+Classes esperadas: rascunho escrito pela sessão; resultado indicativo, não verdade absoluta.
+
+| # | Esperado (tier) | Obtido (tier) | ±1 | needsSchemaChange (esp/obt) | crossRepo (esp/obt) | repos (esp / obt) |
+|---|---|---|---|---|---|---|
+| 1 | 1 | 1 | sim | não / não | não / não | front / front |
+| 2 | 1 | 1 | sim | não / não | não / não | front / front |
+| 3 | 2 | 2 | sim | não / não | não / não | paciente / **front** |
+| 4 | 3 | 2 | sim | não / não | não / não | backend / backend |
+| 5 | 4 | 4 | sim | **sim / sim** | não / não | backend / backend |
+| 6 | 5 | 3 | **não (−2)** | não / não | não / não | backend / backend |
+| 7 | 5 | 5 | sim | não / **sim (falso positivo)** | sim / sim | front+backend / backend+front |
+| 8 | 3 | 2 | sim | não / não | não / não | worker / worker |
+| 9 | 5 | 5 | sim | não / não | sim / sim | backend+front / backend+front |
+| 10 | 6 | 6 | sim | não / não | sim / sim | backend+worker / backend+worker |
+
+**Resultados:** respostas válidas pelo schema **10/10**; dentro de ±1 **9/10**; `needsSchemaChange` esperado acertado **1/1**; reprompts **0**; chamadas reais **10**.
+**Critérios da Parte A:** todos atingidos (≥9 válidas, ≥8 em ±1, 100% dos needsSchemaChange esperados, ≤21 chamadas).
+
+**Observações:**
+- Tarefa 6 (refatoração de serviço) subestimada em 2 tiers (obteve 3). É a única fora da tolerância.
+- Tarefa 7: falso positivo de `needsSchemaChange`. O tier final não mudou (5 > piso 4), mas em outra tarefa isso elevaria o tier por engano.
+- Tarefa 3: repo errado (`front` em vez de `paciente`). Não afeta tier, mas afeta a escolha de repos.
+- Tarefas 4 e 8: subestimadas em 1 tier (dentro da tolerância).
+- Régua **não ajustada**: os critérios foram atingidos, e a regra desta etapa é só ajustar se não atingir.
+
+### Ponto (b) do isolamento: pedido explícito de Sonnet (1 chamada)
+- `--model claude-sonnet-5-5 --setting-sources project,local`: `modelUsage` mostrou **apenas `claude-sonnet-5-5`**, sem Haiku. Resposta `OK`, sem erro.
+- **Veredito:** o modelo pedido é o usado, mesmo com o `model: haiku` global. Isso separa o pedido do global, o que a comparação anterior (Haiku pedido = Haiku global) não conseguia fazer. **Ponto (b) confirmado.**

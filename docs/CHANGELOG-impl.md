@@ -145,7 +145,7 @@
 
 ## Smoke do M3 (registrado; resultados anonimizados em `docs/probe-results/RESUMO.md` §8)
 
-- Pendência 3 (isolamento do Claude): `--setting-sources project,local` **mantido**. Contexto total ~40% menor (~38,8 mil → ~23,4 mil tokens), `CLAUDE.md` do workspace continua carregado. Limitação de (b): o modelo pedido (Haiku) é igual ao global, então não discrimina; fica para o M6 ou uma chamada extra com outro modelo.
+- Pendência 3 (isolamento do Claude): `--setting-sources project,local` **mantido**. Contexto total ~40% menor (~38,8 mil → ~23,4 mil tokens), `CLAUDE.md` do workspace continua carregado. Limitação de (b): o modelo pedido (Haiku) é igual ao global, então não discrimina. **Resolvido na calibração do M4** (pedido Sonnet explícito: só Sonnet no `modelUsage`).
 - Pendência 1 (`--model` + `--effort` no agy): **aceito e mesma forma**. Equivalência não concluída.
 - Brutos em `docs/probe-results/m3-smoke/` (ignorados pelo git).
 
@@ -167,8 +167,13 @@
 **Descoberta importante (reforça a prioridade do plano B)**
 - O prompt do classificador é multilinha. Com **shim `.cmd` apenas**, o `cmd.exe` não aceita quebra de linha em argv: o agy **não consegue rodar o pipeline** nesse cenário. Testado (`providers.test.ts`). O prompt por arquivo deixa de ser "baixa prioridade" para ambientes só-shim; continua baixa prioridade enquanto `agy.exe` existir (é o caso atual).
 
-**Testes do classificador real (não executados)**
-- Conjunto de 10 tarefas contra o Flash real: **10 chamadas** (uma por tarefa), mais **até 10 reprompts** se alguma resposta não obedecer ao formato (só nesse caso). Total: 10 a 20 chamadas do `gemini-3.8-flash-low`. **Aguarda autorização.**
+**Calibração com o Flash real (fecha o M4; autorizada; detalhes em `docs/probe-results/RESUMO.md` §9)**
+- Uma rodada, 10 chamadas reais, 0 reprompts. Régua **não** ajustada (critérios atingidos).
+- Respostas válidas pelo schema: 10/10. Dentro de ±1 do tier esperado: 9/10. `needsSchemaChange` esperado acertado: 1/1. Critérios da Parte A: todos atingidos.
+- Fora da tolerância: tarefa 6 (refatoração), obteve tier 3 contra 5 esperado.
+- Observações para o M7: tarefa 7 teve **falso positivo** de `needsSchemaChange` (não mudou o tier final, mas poderia elevá-lo); tarefa 3 escolheu o repo errado (`front` em vez de `paciente`). Tarefas 4 e 8 subestimadas em 1 tier.
+- Classes esperadas são rascunho do autor (indicativo, não verdade absoluta).
+- **Ponto (b) do isolamento: confirmado.** Com `--model claude-sonnet-5-5` explícito e isolamento, o `modelUsage` mostrou só Sonnet, sem Haiku. Isso separa o pedido do global.
 
 **Pendências**
 - Pendências 2 e 4: M6. Pendência 5: M9 (quota real; padrão provisório nos fakes).
