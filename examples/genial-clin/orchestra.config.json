@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/generic-orchestrator/schema.json",
+  "name": "genial-clin",
+  "root": "D:/Git/genial-clin",
+  "stateDir": ".orchestra",
+  "agentCwd": ".",
+  "bins": { "claude": "claude", "agy": "agy" },
+
+  "repos": {
+    "backend": {
+      "shared": "genial-saude",
+      "worktrees": { "claude": "genial-saude-claude", "antigravity": "genial-saude-antigravity" }
+    },
+    "front": {
+      "shared": "genial-saude-front",
+      "worktrees": { "claude": "genial-saude-front-claude", "antigravity": "genial-saude-front-antigravity" }
+    },
+    "paciente": {
+      "shared": "genial-saude-paciente",
+      "worktrees": { "claude": "genial-saude-paciente-claude", "antigravity": "genial-saude-paciente-antigravity" }
+    },
+    "worker": {
+      "shared": "genial-integracao-agendamento/GenialIntegracaoAgendamentos",
+      "worktrees": {
+        "claude": "genial-integracao-agendamento-claude/GenialIntegracaoAgendamentos",
+        "antigravity": "genial-integracao-agendamento-antigravity/GenialIntegracaoAgendamentos"
+      }
+    }
+  },
+
+  "access": {
+    "sharedRequiresAuthorization": true,
+    "forbidOppositeSuffix": true
+  },
+
+  "roles": {
+    "planner": {
+      "claude": { "instruction": "Leia e siga integralmente CLAUDE.md (papel Planner) e claude-agents/PIPELINE_RULES.md." },
+      "antigravity": { "instruction": "Atue como Planner conforme AGENTS.md e .agents/AGENTS.md." }
+    },
+    "developer": {
+      "claude": { "instruction": "Atue como Developer: leia claude-agents/prompts/context.md e claude-agents/prompts/developer.md e siga-os." },
+      "antigravity": { "instruction": "Atue como Developer: siga .agents/skills/pipeline-context e .agents/skills/pipeline-developer." }
+    },
+    "reviewer": {
+      "claude": { "instruction": "Atue como Reviewer: claude-agents/prompts/reviewer.md." },
+      "antigravity": { "instruction": ".agents/skills/pipeline-reviewer." }
+    },
+    "tester": {
+      "claude": { "instruction": "Atue como Tester: claude-agents/prompts/tester.md." },
+      "antigravity": { "instruction": ".agents/skills/pipeline-tester." }
+    }
+  },
+
+  "testPathGlobs": ["**/*Test*/**", "**/*.spec.ts", "**/*.test.ts", "**/*Tests.cs"],
+  "resources": { "migrations:backend": { "exclusive": true } },
+  "schemaRepos": ["backend"],
+
+  "classifierContext": "Produto GenialClin: backend .NET 8/EF Core/DDD; frontends Angular 17 Material; worker de integração PostgreSQL. Migrations EF exigem lock."
+}

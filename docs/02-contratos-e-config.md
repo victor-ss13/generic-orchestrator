@@ -172,7 +172,8 @@ Para o Claude, `maxEffort: null` nesta fase: o `--effort` do `claude` (low…max
 }
 ```
 
-Validação (zod) deve rejeitar: caminhos fora de `root`, worktrees repetidas, pista sem worktree para repo referenciado, `tier` duplicado na escada.
+Validação (zod + `src/config/semantic.ts`) rejeita: caminhos fora de `root`, worktrees repetidas, pista sem worktree para repo referenciado, `tier` duplicado (ou ausente) na escada, `maxEffort` menor que `effort`, `schemaRepos` desconhecido, chaves desconhecidas.
+Regras de sufixo (D8, 01 §6): a worktree de cada pista precisa de um segmento com o sufixo da pista (`-claude` / `-antigravity`), não pode conter o sufixo oposto, e o checkout compartilhado não pode ter sufixo. `stateDir` precisa estar dentro de `root` e fora de qualquer repo gerenciado.
 
 ## 4. `task.json`
 

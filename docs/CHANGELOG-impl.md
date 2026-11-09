@@ -70,4 +70,40 @@
 
 - **O repositório deve ser criado como PRIVADO.** Antes de qualquer publicação (público ou compartilhado), remover ou generalizar `examples/genial-clin/` (criado no M2) e as referências ao produto GenialClin em `docs/00` (ex.: nomes de repos e o contexto do workspace). O núcleo é genérico (D4); só os exemplos e o contexto do autor são específicos.
 
-**Próximo:** M2 (config e validação).
+## M2 — Config e validação (concluído)
+
+**Feito**
+- `config/defaults.json` (núcleo): escada de 6 degraus com `effort`/`maxEffort`, classificador, pisos, pipeline, timeouts, quota e retries (02 §2 atualizado).
+- `src/config/schema.ts` (zod 4, estrito): schemas de defaults e do `orchestra.config.json`. Seções do workspace podem sobrescrever parcialmente os defaults.
+- `src/config/semantic.ts`: regras de 02 §3 que o zod não expressa, e as de 01 §6:
+  - `root` absoluto; `stateDir` e `agentCwd` dentro de root; `stateDir` não pode estar dentro de repo gerenciado (nada escrito dentro dos repos).
+  - Escada com exatamente um degrau por tier (1 a 6); `maxEffort` não menor que `effort`.
+  - Cada repo tem `shared` e as duas worktrees; caminhos dentro de root; sem caminhos repetidos.
+  - Sufixo da pista: a worktree do Claude precisa de um segmento `-claude` e não pode conter `-antigravity`, e vice-versa. O checkout compartilhado não pode ter sufixo.
+  - `schemaRepos` só aponta para repos existentes.
+- `src/config/load.ts`: `resolveConfig` (função pura, para testes), `loadConfig` (lê disco, aceita BOM) e merge: a `ladder` do workspace substitui a inteira; as demais seções são mescladas campo a campo.
+- `orchestra init`: cria um `orchestra.config.json` de exemplo genérico, valida antes de gravar e nunca sobrescreve.
+- `orchestra doctor` (somente leitura): binários (`--version` sem shell, com resolução de `.exe`/`.cmd`), raiz, stateDir, checkout compartilhado (apenas existência), worktrees (existência, `rev-parse` e `status --porcelain`). Saídas: 0 ok, 1 config inválida, 2 problemas no ambiente.
+- `src/git/git.ts`: lista branca estática de subcomandos git, só leitura, com vetor de argumentos exato. `GIT_OPTIONAL_LOCKS=0` impede que `status` grave locks.
+- `examples/genial-clin/orchestra.config.json`: validado por teste (sem tocar nos repos reais).
+- Testes: 60 no total (57 novos), incluindo a integração do doctor com repositórios git descartáveis em tmp.
+
+**Decisões**
+- **Doctor e D7 (estrito):** pastas compartilhadas (sem sufixo) não recebem nenhuma chamada git nem leitura; só se verifica a existência. Worktrees de pista são lidas com git somente-leitura.
+- **Aceite do M2 "doctor roda contra o workspace real" não executado.** A regra do projeto diz para não tocar nos repos reais fora do M7/DoD. Para a checagem real, só `rev-parse` e `status` nas worktrees de pista, e só com sua autorização. Testado em workspace descartável.
+- **`$schema` aceito e ignorado** (o `schema.json` ainda não existe).
+- **Erros de schema aparecem antes das regras semânticas** (duas passadas). Por isso, uma correção pode revelar novos erros em outra passada.
+- **Campos `effort`/`maxEffort` aceitam `null`** (o Claude fica fora da escada de esforço nesta fase).
+- **Sem `execa`:** `child_process` com `execFile` e sem shell, em `providers/bin.ts`, `core/doctor.ts` e `git/git.ts`.
+
+**Divergências do plano**
+- `docs/02` §3: além das regras listadas, valido sufixo de pista e `stateDir` fora dos repos (D8 e 01 §6 exigem).
+- Shims `.cmd` são detectados e marcados como aviso no doctor; a execução via `cmd.exe` fica para o M3 (U11).
+
+**Pendências**
+- **Autorização para o doctor no workspace real** (aceite do M2): somente leitura nas worktrees de pista. Sem ela, o aceite fica aberto.
+- Commit do M2: aguardando autorização.
+- Dos pendentes do M0, continuam: 1 e 3 no M3; 2 e 4 no M6; 5 no M9.
+- Publicação (ver seção anterior): `examples/genial-clin/` precisa ser removido ou generalizado antes de publicar.
+
+**Próximo:** M3 (processo e providers). Não iniciado.

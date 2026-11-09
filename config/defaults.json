@@ -1,0 +1,27 @@
+{
+  "ladder": [
+    { "tier": 1, "provider": "antigravity", "model": "gemini-3.8-flash", "effort": "low", "maxEffort": "high" },
+    { "tier": 2, "provider": "claude", "model": "claude-haiku-5-5", "maxEffort": null },
+    { "tier": 3, "provider": "antigravity", "model": "gemini-4-argon", "effort": "medium", "maxEffort": "high" },
+    {
+      "tier": 4,
+      "provider": "antigravity",
+      "model": "claude-sonnet-5-5",
+      "effort": "medium",
+      "maxEffort": "high",
+      "fallback": { "provider": "claude", "model": "claude-sonnet-5-5", "on": ["quota"] }
+    },
+    { "tier": 5, "provider": "claude", "model": "claude-sonnet-5-5", "maxEffort": null },
+    { "tier": 6, "provider": "claude", "model": "claude-opus-5-5", "maxEffort": null }
+  ],
+  "classifier": { "provider": "antigravity", "model": "gemini-3.8-flash", "effort": "low", "timeoutMs": 90000 },
+  "routing": {
+    "defaultTier": 4,
+    "floors": { "needsSchemaChange": 4, "crossRepo": 5 },
+    "escalateAfterIteration": 3
+  },
+  "pipeline": { "maxIterations": 5 },
+  "timeouts": { "plannerMs": 900000, "developerMs": 2400000, "reviewerMs": 900000, "testerMs": 1800000 },
+  "quota": { "defaultCooldownMin": 60 },
+  "retries": { "overloaded": 3, "timeout": 1, "badOutput": 1 }
+}

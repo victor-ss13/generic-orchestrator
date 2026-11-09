@@ -1,10 +1,48 @@
 import type { Command } from 'commander';
-import { stub } from '../stub.js';
+import pc from 'picocolors';
+import { loadConfig } from '../../config/load.js';
+import { ConfigError } from '../../core/errors.js';
+import { runDoctor, type Verificacao } from '../../core/doctor.js';
+
+const SIMBOLO: Record<Verificacao['nivel'], string> = {
+  ok: pc.green('✔'),
+  aviso: pc.yellow('!'),
+  erro: pc.red('✖'),
+};
 
 export function registerDoctor(program: Command): void {
-  const cmd = program
+  program
     .command('doctor')
-    .description('Verifica config, binários, worktrees e pistas')
-    .option('--list-models', 'lista os modelos disponíveis nas CLIs');
-  stub(cmd, 'M2');
+    .description('Verifica config, binários, worktrees e pistas (somente leitura)')
+    .option('--workspace <dir>', 'pasta do workspace (padrão: diretório atual)')
+    .option('--list-models', 'lista os modelos disponíveis nas CLIs (ainda não implementado)')
+    .action(async (opts: { workspace?: string; listModels?: boolean }) => {
+      if (opts.listModels) {
+        process.stderr.write('orchestra doctor --list-models: ainda não implementado.\n');
+        process.exitCode = 1;
+        return;
+      }
+      let cfg;
+      try {
+        cfg = await loadConfig(opts.workspace ?? process.cwd());
+      } catch (e) {
+        if (e instanceof ConfigError) {
+          process.stderr.write(`${e.message}\n`);
+          process.exitCode = 1;
+          return;
+        }
+        throw e;
+      }
+
+      const verificacoes = await runDoctor(cfg);
+      for (const v of verificacoes) {
+        const detalhe = v.detalhe ? pc.dim(` — ${v.detalhe}`) : '';
+        process.stdout.write(`${SIMBOLO[v.nivel]} ${v.titulo}${detalhe}\n`);
+      }
+      const erros = verificacoes.filter((v) => v.nivel === 'erro').length;
+      const avisos = verificacoes.filter((v) => v.nivel === 'aviso').length;
+      process.stdout.write(`\n${erros} erro(s), ${avisos} aviso(s).\n`);
+      // 0 = tudo ok; 2 = há problemas no ambiente (02 §8)
+      process.exitCode = erros > 0 ? 2 : 0;
+    });
 }
