@@ -15,3 +15,28 @@ docs/probe-results/**/*.jsonl
 docs/probe-results/**/*.cmd
 docs/probe-results/**/*.exit
 docs/probe-results/extra-m0/
+
+# Rodadas brutas de sondagem/smoke (por pasta, não só por extensão)
+docs/probe-results/20*/
+docs/probe-results/m3-smoke/
+# (m0-help/ e RESUMO.md continuam versionados)
+
+# Configuração local de ferramentas e segredos
+.claude/settings.local.json
+CLAUDE.local.md
+.env
+.env.*
+!.env.example
+/orchestra.config.json
+
+# Logs, temporários, editor e SO
+*.log
+npm-debug.log*
+*.tsbuildinfo
+tmp/
+.tmp/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
