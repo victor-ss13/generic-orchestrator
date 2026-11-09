@@ -7,6 +7,9 @@ import { execFile } from 'node:child_process';
  */
 const PERMITIDOS: ReadonlyArray<readonly string[]> = [
   ['status', '--porcelain'],
+  // Snapshot do scope guard: lista arquivos dentro de pastas não rastreadas, e o HEAD (detecção de commit).
+  ['status', '--porcelain', '--untracked-files=all'],
+  ['rev-parse', 'HEAD'],
   ['rev-parse', '--is-inside-work-tree'],
   ['rev-parse', '--show-toplevel'],
   ['diff', '--stat'],

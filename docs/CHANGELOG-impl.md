@@ -207,4 +207,34 @@
 - Pendências 2 e 4: M6. Pendência 5: M9.
 - Acompanhamento de tarefa ativa (`logs --follow`): verificar no M7, quando houver tarefas em execução de verdade.
 
-**Próximo:** M6 (handoff, parsers e scope guard). Não iniciado; a parada está prevista aqui.
+## M6 — Handoff, parsers e scope guard (concluído)
+
+**Feito**
+- `src/core/rotulos.ts`: rótulos exatos dos relatórios e linhas de status, extraídos das regras do workspace (só os rótulos, nenhum texto copiado).
+- `src/core/parsers.ts`: linha de status (fora de código, maiúsculas exatas, última ocorrência; valores conflitantes = ambíguo); findings `[Fn][SEV]`; APPROVED com BLOCKER/MAJOR = inconsistência; blocos de relatório; campos do DEV REPORT (arquivos e migration); plano por numeração configurável e tolerante (`planSections`, em defaults e schema).
+- `src/core/handoff.ts`: template da 02 §6, pastas permitidas e proibidas, Autorizações, saída exigida por papel. Orçamento de 24 mil caracteres (argv do agy): plano e relatórios recentes nunca são cortados; antigos viram uma linha de resumo; se o obrigatório estourar, erro `HandoffGrandeDemais`. Grava `iter-NN/handoff-<papel>.md` no estado.
+- `src/core/scope-guard.ts` e `git/git.ts`: snapshot (status com arquivos não rastreados + HEAD + hash do conteúdo); violações `commit`, `somente_leitura_editou` (Reviewer/Planner), `tester_producao` (testPathGlobs), `pasta_sem_sufixo_sem_autorizacao`. Varredura de stream-json por caminhos proibidos (best-effort, U9).
+- `src/providers/hardening.ts` e `claude.ts`: `--settings` gerado por run com regras `deny` (Read/Edit/Write); `--disallowedTools` por papel (Reviewer e Planner sem escrita).
+- Testes: 203 no total (parsers com casos da aceitação; orçamento do handoff; globs; hardening; scope guard em repos git temporários).
+- `scripts/experimento-m6.mjs`: experimentos reais (opt-in, `ORCH_SMOKE=1`).
+
+**Pendências 2 e 4 (resultados reais, 6 chamadas, detalhes em RESUMO §10 e docs/01 §6)**
+- **Pendência 2:** o `deny` **bloqueia** a leitura quando o caminho segue a forma `//c/caminho/**`. Com `//C:/...` a regra é aceita, mas não tem efeito. Controle (a) × (b2), mesmo cwd: só o deny muda o resultado.
+- **Pendência 4:** `--mode plan` do **agy não impede escrita** (criou arquivo). O Reviewer e o Planner do agy não são somente leitura de fato: o scope guard é a única barreira.
+- Escrita no Claude (plan + ferramentas negadas) foi bloqueada, mas o teste não separa os dois mecanismos.
+- Limite: a forma de caminho do Windows veio de um resumo da documentação; validada só neste caso.
+
+**Decisões**
+- Scope guard não lê pastas sem sufixo sem autorização (D7 estrito): elas só entram no monitoramento se `monitorarNaoAutorizadas` for true, o que fica desligado por padrão. A proteção delas é preventiva (prompt e deny).
+- Planner tratado como somente leitura, como o Reviewer.
+- Parsers: linha de status com valores conflitantes é ambígua, não "a última vence". Minúsculas não contam.
+
+**Pendências registradas**
+- (5) Quota real do agy (`TODO(quota-real)`): M9.
+- (6) O M7 deve decidir o lock de migrations pelo **PLANO** (seção de migrations), não só pelo `needsSchemaChange` da classificação: houve falso positivo na calibração. E respeitar `--repos` do usuário como sobrescrita: a classificação errou o repo em 1 de 10.
+- (7) `logs --follow` para tarefa ativa: M7.
+- (8) Revisar a leitura concorrente do lock: M8.
+- (9) Rever o override do minimatch quando o @typescript-eslint atualizar.
+- Prompt do agy por arquivo (plano B): continua de baixa prioridade, mas é **obrigatório** em ambiente só com shim `.cmd` (prompt multilinha não passa no cmd.exe). Orçamento de 24 mil caracteres já está implementado; o plano B não.
+
+**Próximo:** M7 (pipeline). Não iniciado: depende de confirmação de plano e autorização antes de execução real.

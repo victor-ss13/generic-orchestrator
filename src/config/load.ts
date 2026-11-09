@@ -49,6 +49,7 @@ export interface ResolvedConfig {
   timeouts: DefaultsConfig['timeouts'];
   quota: DefaultsConfig['quota'];
   retries: DefaultsConfig['retries'];
+  planSections: DefaultsConfig['planSections'];
 }
 
 /** Sobrescreve campo a campo; valores `undefined` do workspace não apagam o default. */
@@ -137,6 +138,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
   const timeouts = mesclar(defaults.timeouts, ws.timeouts);
   const quota = mesclar(defaults.quota, ws.quota);
   const retries = mesclar(defaults.retries, ws.retries);
+  const planSections = mesclar(defaults.planSections, ws.planSections);
 
   const issues = checkSemantics(ws, ladder);
   if (issues.length > 0) throw new ConfigError(issues, configPath);
@@ -175,6 +177,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     timeouts,
     quota,
     retries,
+    planSections,
   };
 }
 

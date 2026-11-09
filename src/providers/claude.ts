@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gerarSettingsHardening } from './hardening.js';
 import { runProcess } from './process.js';
 import {
   ProviderInputError,
@@ -30,7 +33,10 @@ export function modoClaude(mode: Mode): string {
   }
 }
 
-export function argsClaude(req: Pick<RunRequest, 'model' | 'mode' | 'jsonSchema' | 'effort'>): string[] {
+export function argsClaude(
+  req: Pick<RunRequest, 'model' | 'mode' | 'jsonSchema' | 'effort' | 'ferramentasNegadas'>,
+  settingsPath?: string,
+): string[] {
   if (req.effort) {
     throw new ProviderInputError('esforço (effort) não é suportado pelo Claude nesta fase; use null na escada');
   }
@@ -48,6 +54,9 @@ export function argsClaude(req: Pick<RunRequest, 'model' | 'mode' | 'jsonSchema'
     ...ISOLAMENTO_CLAUDE,
   ];
   if (req.jsonSchema) args.push('--json-schema', JSON.stringify(req.jsonSchema));
+  if (settingsPath) args.push('--settings', settingsPath);
+  // Lista variádica: fica por último para não engolir outras flags.
+  if (req.ferramentasNegadas && req.ferramentasNegadas.length > 0) args.push('--disallowedTools', ...req.ferramentasNegadas);
   return args;
 }
 
@@ -115,7 +124,13 @@ export function criarProviderClaude(bin: string, prefixo: string[] = []): Provid
       const inicio = Date.now();
       let args: string[];
       try {
-        args = argsClaude(req);
+        let settingsPath: string | undefined;
+        if (req.negarCaminhos && req.negarCaminhos.length > 0) {
+          mkdirSync(req.rawDir, { recursive: true });
+          settingsPath = join(req.rawDir, `${req.rawName}.settings.json`);
+          writeFileSync(settingsPath, gerarSettingsHardening(req.negarCaminhos), 'utf8');
+        }
+        args = argsClaude(req, settingsPath);
       } catch (e) {
         return resultadoFalha('bad-input', (e as Error).message, inicio);
       }

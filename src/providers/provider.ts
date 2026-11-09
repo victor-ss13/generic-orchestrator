@@ -25,6 +25,10 @@ export interface RunRequest {
   mode: Mode;
   timeoutMs: number;
   jsonSchema?: object;
+  /** Caminhos negados por regra `deny` do Claude (hardening por run, 01 §6). Só o Claude aplica. */
+  negarCaminhos?: string[];
+  /** Ferramentas negadas ao papel (ex.: Edit/Write para o Reviewer). Só o Claude aplica. */
+  ferramentasNegadas?: string[];
   /** Pasta onde o stdout/stderr brutos são gravados. */
   rawDir: string;
   /** Prefixo dos arquivos brutos, por exemplo `iter-01-developer`. */

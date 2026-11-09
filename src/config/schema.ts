@@ -64,6 +64,18 @@ const timeoutsSchema = z
 
 const quotaSchema = z.object({ defaultCooldownMin: positivo }).strict();
 
+/** Numeração das seções do PLANO (PIPELINE_RULES §6): configurável e tolerante. */
+export const planSectionsSchema = z
+  .object({
+    alterar: positivo,
+    criar: positivo,
+    impactoBd: positivo,
+    criteriosAceite: positivo,
+    estrategiaTestes: positivo,
+    foraDeEscopo: positivo,
+  })
+  .strict();
+
 const retriesSchema = z
   .object({
     overloaded: naoNegativo,
@@ -82,6 +94,7 @@ export const defaultsSchema = z
     timeouts: timeoutsSchema,
     quota: quotaSchema,
     retries: retriesSchema,
+    planSections: planSectionsSchema,
   })
   .strict();
 
@@ -143,6 +156,7 @@ export const workspaceSchema = z
     timeouts: timeoutsSchema.partial().optional(),
     quota: quotaSchema.partial().optional(),
     retries: retriesSchema.partial().optional(),
+    planSections: planSectionsSchema.partial().optional(),
   })
   .strict();
 
