@@ -196,7 +196,8 @@ describe('guarda cruzada (crossLaneGuard) e comandos recomendados (CLIs falsas, 
     const base = pastaTarefa(amb.cfg.stateDir, t.id);
     const wtApp = amb.wt('app', 'antigravity');
     for (const papel of ['planner', 'developer', 'reviewer', 'tester'] as const) {
-      const h = await readFile(join(base, 'iter-01', `handoff-${papel}.md`), 'utf8');
+      // (a seção "Critérios de aceite verificáveis" do Planner (M10a) repete os comandos do Tester: fica fora destas checagens)
+      const h = (await readFile(join(base, 'iter-01', `handoff-${papel}.md`), 'utf8')).split('Critérios de aceite verificáveis')[0]!;
       expect(h, papel).toContain('Comandos recomendados (recomendação, não imposta por permissão)');
       expect(h, papel).toContain('NÃO use cd nem pipes');
       expect(h, papel).not.toContain('Comandos permitidos');

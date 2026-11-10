@@ -32,7 +32,11 @@ let amb: Ambiente;
 vi.setConfig({ testTimeout: 90_000, hookTimeout: 60_000 });
 
 beforeAll(async () => {
-  amb = await criarAmbiente();
+  // Estes cenários exercitam outras regras do motor (rejeições repetidas com o mesmo relatório sintético, escalada, limite de
+  // iterações): o quebra-loop do M10a (maxRepeatedFailure) fica desligado aqui e é testado em m10a.test.ts.
+  amb = await criarAmbiente((ws) => {
+    ws.limits = { maxRepeatedFailure: 0 };
+  });
 });
 afterAll(async () => {
   await amb.destruir();

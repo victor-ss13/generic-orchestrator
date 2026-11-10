@@ -27,6 +27,7 @@ describe('config/defaults.json', () => {
       defaultTier: 4,
       floors: { needsSchemaChange: 4, crossRepo: 5 },
       escalateAfterIteration: 3,
+      maxTierByLane: {},
     });
     expect(d.pipeline.maxIterations).toBe(5);
   });

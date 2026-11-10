@@ -141,9 +141,13 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
       needsSchemaChange: ws.routing?.floors?.needsSchemaChange ?? defaults.routing.floors.needsSchemaChange,
       crossRepo: ws.routing?.floors?.crossRepo ?? defaults.routing.floors.crossRepo,
     },
+    maxTierByLane: { ...defaults.routing.maxTierByLane, ...ws.routing?.maxTierByLane },
   };
   const pipeline = mesclar(defaults.pipeline, ws.pipeline);
-  const limits = mesclar(defaults.limits, ws.limits);
+  const limits = {
+    ...mesclar(defaults.limits, ws.limits),
+    maxRealCallsPerRun: { ...defaults.limits.maxRealCallsPerRun, ...ws.limits?.maxRealCallsPerRun },
+  };
   const timeouts = mesclar(defaults.timeouts, ws.timeouts);
   const quota = mesclar(defaults.quota, ws.quota);
   const retries = mesclar(defaults.retries, ws.retries);

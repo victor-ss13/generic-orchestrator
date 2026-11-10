@@ -122,6 +122,8 @@ Aceite: testes com CLIs falsas simulando cota no meio do pipeline e cooldown exp
 
 ## M10 — Acabamento e opcionais
 
+> **M10a (bloco A, offline)** feito: quebra-loop por motivo repetido, teto de tier, teto de chamadas reais e regra dos critérios verificáveis no Planner (ver `02` §10 e CHANGELOG). O restante (pendências 26, 29, 13, 25, 30, 10, 23, 28, 5) fica para o M10b.
+
 - README raiz (instalação, `init`, exemplo de uso), `docs/guia-de-uso.md` (operacional, curto).
 - Opcional: `--carry-patch` no fallback (ver `01` §8); `roleTierDelta` por papel; relaxar `sharedRequiresAuthorization` para leitura;
   `orchestra logs --follow` colorido.

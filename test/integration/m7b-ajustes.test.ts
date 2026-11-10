@@ -125,7 +125,8 @@ describe('allow-list com caminho fixado, PowerShell bloqueado e handoff (CLIs fa
       expect(porPapel[papel]!.disallowed, papel).toContain('PowerShell');
 
       // handoff: seção "Comandos permitidos" com as formas exatas; cada forma está coberta por uma regra do settings
-      const handoff = await readFile(join(base, 'iter-01', `handoff-${papel}.md`), 'utf8');
+      // (a seção "Critérios de aceite verificáveis" do Planner (M10a) repete os comandos do Tester: fica fora desta contagem)
+      const handoff = (await readFile(join(base, 'iter-01', `handoff-${papel}.md`), 'utf8')).split('Critérios de aceite verificáveis')[0]!;
       expect(handoff, papel).toContain('Comandos permitidos (somente a ferramenta Bash; a ferramenta PowerShell está bloqueada)');
       const formas = handoff.split('\n').filter((l) => /^ {2}- (git -C|dotnet )/.test(l)).map((l) => l.slice(4));
       expect(formas.length, papel).toBe(dotnet ? 8 : 6);

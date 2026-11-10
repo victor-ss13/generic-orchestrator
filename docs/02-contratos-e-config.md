@@ -315,3 +315,20 @@ Allow-list do Claude por papel (gerada com o caminho de cada worktree da tarefa;
 "access": { "sharedRequiresAuthorization": true, "forbidOppositeSuffix": true, "crossLaneGuard": false }  // true: snapshots da OUTRA pista (se ociosa) antes/depois de cada chamada
 ```
 Branch divergente na pista da tarefa: recusa (`waiting_lane`) com a lista repo/branch atual/esperada. Guarda cruzada: qualquer diferença na outra pista = `needs_user: scope_violation`; outra pista ocupada = guarda desligada com aviso. O handoff da pista do Antigravity traz "Comandos recomendados" (não impostos por permissão); a pista do Claude, "Comandos permitidos".
+
+## 10. M10a: tetos impostos pelo código, quebra-loop e critérios verificáveis
+
+```jsonc
+"routing":  { "maxTierByLane": { "claude": 2, "antigravity": 1 } },        // teto de tier por pista; sem a chave = sem teto
+"limits":   {
+  "maxRepeatedFailure": 2,                                                // mesmo motivo de falha N vezes seguidas => needs_user: repeated_failure (0 desliga; 1 é inválido)
+  "maxRealCallsPerRun": { "claude": 12, "antigravity": 12 }              // chamadas reais por run e por ferramenta; {} = sem teto
+},
+"pipeline": { "unverifiableCriteriaPatterns": ["\bBOM\b", "\bUTF-?8\b"] } // regex (sem diferenciar caixa); [] desliga. Padrões completos em config/defaults.json
+```
+Flags por run (valem junto com a config; vence o mais restritivo): `orchestra run|queue add --max-calls <n|ferramenta=n,...> --max-tier <n|pista=n,...>` (ex.: `--max-calls claude=8,antigravity=8 --max-tier claude=2,antigravity=1`). Ficam gravadas na tarefa (`limitesRun`).
+
+- **Teto de tier (`needs_user: tier_ceiling`)**: checado ANTES de cada chamada real (rota atual acima do teto da pista), na escalada (a rota escalada fica gravada, a tarefa para na hora) e no fallback de cota (teto da pista de destino). Escalar o esforço dentro do mesmo tier NÃO é mudança de tier e continua permitido. Substitui o uso temporário de `escalateAfterIteration`.
+- **Teto de chamadas (`needs_user: call_cap`)**: contador por ferramenta em `task.json` (`chamadasReais`), incrementado e gravado ANTES de cada chamada (uma chamada interrompida também consome cota). Conta cada tentativa: Planner/Developer/Reviewer/Tester, reprompts de formato, retentativas e a chamada do classificador (esta conta, mas não é bloqueada). O evento `role_started` traz `chamada` e `teto`; `summary.md` mostra a contagem por ferramenta. O teto vale para o run inteiro: `resume` não zera a contagem.
+- **Quebra-loop (`needs_user: repeated_failure`)**: após cada Tester `FAILED` / Reviewer `REJECTED`, extrai os itens reprovados (critérios `[ ]` e itens de "Falhas:" do TEST REPORT; findings do REVIEW REPORT sem o `arquivo:linha`), reduz cada item ao conjunto de palavras significativas do título (sem acento, caixa, aspas e palavras vazias) e compara com a falha anterior do mesmo papel: item igual se a sobreposição `|A∩B| / min(|A|,|B|)` for >= 0,6; falha igual se os dois conjuntos de itens são não vazios e cada item casa com algum do outro (simétrico). Sem itens extraíveis nunca é "igual". `PASSED`/`APPROVED` zera a contagem. Detalhes em `core/limites.ts`.
+- **Critérios verificáveis (Planner)**: o handoff do Planner traz a seção "Critérios de aceite verificáveis" com os comandos do Tester da pista; o PLANO é validado estaticamente (seção de critérios x `unverifiableCriteriaPatterns`): casando, o Planner recebe um reprompt (1x); persistindo, `needs_user: unverifiable_criteria`. Nenhum comando novo é liberado ao Tester e não existe categoria "não verificável por ambiente".

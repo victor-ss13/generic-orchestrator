@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import { gitReadonly } from '../git/git.js';
+import { tetoDeChamadas } from './limites.js';
 import { campoDoBloco, blocoDoRotulo, parseDevReport } from './parsers.js';
 import { ROTULOS } from './rotulos.js';
 import { escreverAtomico, lerEventos, lerTarefa, pastaTarefa, type Tarefa } from './state.js';
@@ -41,6 +42,8 @@ export function montarResumo(args: {
   pendencias: Array<{ iter: number; texto: string }>;
   relatoriosFinais: { dev?: string; review?: string; test?: string };
   avisos: string[];
+  /** Teto efetivo de chamadas reais por ferramenta (config + flag do run); ausente = sem teto. */
+  tetosChamadas?: { claude?: number | undefined; antigravity?: number | undefined };
 }): string {
   const { tarefa: t } = args;
   const rota = t.route;
@@ -56,6 +59,14 @@ export function montarResumo(args: {
   }
   out.push(`- Iteração: ${t.iteration ?? '-'}; último status — review: ${t.lastStatus?.review ?? '-'}, test: ${t.lastStatus?.test ?? '-'}`);
   out.push(`- Uso: ${t.usage?.calls ?? 0} chamada(s); custo de lista informado pelas CLIs: US$ ${(t.usage?.costUsd ?? 0).toFixed(4)} (não é o consumo do plano)`);
+  const reais = t.chamadasReais;
+  if (reais) {
+    const teto = (f: 'claude' | 'antigravity'): string => {
+      const c = args.tetosChamadas?.[f];
+      return c === undefined ? 'sem teto' : `teto ${c}`;
+    };
+    out.push(`- Chamadas reais por ferramenta (inclui reprompts, retentativas e o classificador): claude ${reais.claude} (${teto('claude')}); antigravity ${reais.antigravity} (${teto('antigravity')})`);
+  }
   if (t.repos && t.repos.length > 0) out.push(`- Repositórios: ${t.repos.join(', ')} (${t.reposOrigem ?? '?'})`);
   if ((t.authorizations ?? []).length > 0) out.push(`- Pastas compartilhadas autorizadas pelo usuário: ${(t.authorizations ?? []).join(', ')}`);
   out.push('');
@@ -141,6 +152,8 @@ export async function escreverResumo(cfg: ResolvedConfig, taskId: string, detalh
       avisos.push(`Escalada na iteração ${String(e.iter)}: ${JSON.stringify((e.de as { model?: string; effort?: string })?.effort ?? null)} → ${JSON.stringify((e.para as { model?: string; effort?: string })?.model)} (${JSON.stringify((e.para as { effort?: string })?.effort ?? null)}).`);
     } else if (e.event === 'scope_violation') {
       avisos.push(`VIOLAÇÃO DE ESCOPO: ${JSON.stringify(e.violacoes)}${e.patch ? ` — patch de segurança: ${String(e.patch)}` : ''}`);
+    } else if (e.event === 'tier_ceiling' || e.event === 'call_cap_reached' || e.event === 'repeated_failure') {
+      avisos.push(`Parada por limite (${e.event}): ${JSON.stringify(e)}`);
     } else if (e.event === 'migration_sem_lock_no_plano' || e.event === 'migration_sem_repo_de_schema') {
       avisos.push(`Atenção (migration): ${e.event}`);
     }
@@ -156,6 +169,7 @@ export async function escreverResumo(cfg: ResolvedConfig, taskId: string, detalh
   }
 
   const texto = montarResumo({
+    tetosChamadas: { claude: tetoDeChamadas(cfg.limits.maxRealCallsPerRun, t.limitesRun, 'claude'), antigravity: tetoDeChamadas(cfg.limits.maxRealCallsPerRun, t.limitesRun, 'antigravity') },
     tarefa: t,
     detalhe,
     diffs,

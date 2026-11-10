@@ -502,3 +502,33 @@ Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §14. Tarefas diferent
 - **Achado de qualidade (Flash):** alguns `<summary>` gerados pelo `gemini-3.8-flash-low` trazem exemplos genéricos inventados, que não vêm do código (suposições sobre o que o campo "poderia" conter). A revisão humana do diff continua necessária mesmo com Reviewer e Tester aprovando.
 
 **Regra operacional para o futuro (aceita pelo autor):** o mesmo motivo de falha duas vezes seguidas = parar a execução e perguntar ao autor, em vez de seguir ou interromper por conta própria.
+
+## M10a (bloco A) — quebra-loop, teto de tier e teto de chamadas (offline, CLIs falsas, zero cota)
+
+Corrige as pendências 31 (a, b), 32 e 27. Zero chamadas reais. Cada item tem testes que falham no código anterior (17 dos 21 testes de integração falham contra o código do commit anterior; os 4 que passam são controles) e passam no novo.
+
+**Feito**
+- **A-1 (31a) quebra-loop** (`limits.maxRepeatedFailure`, padrão 2; 0 desliga; 1 é inválido): Tester `FAILED` ou Reviewer `REJECTED` pelo MESMO motivo em falhas consecutivas do mesmo papel ⇒ `needs_user: repeated_failure`, sem nova iteração. "Mesmo motivo": itens reprovados (critérios `[ ]` e itens de "Falhas:" do TEST REPORT; findings do REVIEW REPORT sem `arquivo:linha`) reduzidos ao conjunto de palavras significativas do título; item igual com sobreposição `|A∩B|/min(|A|,|B|) >= 0,6`; falha igual se os dois conjuntos são não vazios e cada item casa com algum do outro. Sem itens extraíveis nunca é "igual". Aprovação zera a contagem. Cálculo e exemplos: `core/limites.ts` e `docs/02` §10.
+- **A-2 (31b) critérios verificáveis**: o handoff do Planner traz a regra "Critérios de aceite verificáveis" com os comandos do Tester da pista (também no dry-run). Validador estático do PLANO: a seção de critérios é confrontada com `pipeline.unverifiableCriteriaPatterns` (regex configurável, padrão: BOM, bytes, encoding, UTF-8, CRLF/fim de linha); casando, reprompt ao Planner (1x) e, persistindo, `needs_user: unverifiable_criteria`. Não libera `head -c` e não cria a categoria "não verificável por ambiente" (decisão do autor). Risco conhecido: falso positivo se uma tarefa legitimamente precisar de um critério de encoding; nesse caso esvazie a lista no workspace.
+- **A-3 (32) teto de tier** (`routing.maxTierByLane` e `--max-tier` por run, vence o mais restritivo): `needs_user: tier_ceiling` ANTES de qualquer chamada na rota acima do teto: checado na barreira de cada chamada (rota inicial), na escalada (a rota escalada fica gravada) e no fallback de cota (teto da pista de destino). Escalar esforço dentro do mesmo tier não é mudança de tier e continua permitido. Substitui o uso temporário de `escalateAfterIteration`.
+- **A-4 (27) teto de chamadas reais** (`limits.maxRealCallsPerRun` por ferramenta e `--max-calls` por run, vence o mais restritivo): contador persistido em `task.json` (`chamadasReais`), gravado ANTES de cada chamada (conta a interrompida), inclui reprompts, retentativas e o classificador (este conta, não é barrado). `needs_user: call_cap` antes da chamada que ultrapassaria o teto. `role_started` traz `chamada` e `teto`; o `summary.md` mostra a contagem por ferramenta; `resume` não zera o contador. As flags existem em `run` e `queue add`.
+- Config de exemplo (`examples/`) com os tetos; `defaults.json` com `maxRepeatedFailure: 2`, `maxRealCallsPerRun: {}`, `maxTierByLane: {}` e os padrões de critérios não verificáveis.
+
+**Decisões**
+- O teto vale por tarefa/run (persistido na tarefa), não por sessão do operador: um `resume` continua do mesmo contador.
+- O classificador conta mas não é bloqueado (o teto é checado antes das chamadas de papel).
+- Falha repetida é por papel (Tester e Reviewer separados), não cruzada.
+- Efeito colateral de segurança do A-3: um `resume` com o mesmo teto de tier para na hora, sem chamada.
+
+**A-5 (33) guarda cruzada com as duas pistas ocupadas: só análise, NÃO implementado**
+O problema de fundo é a atribuição: com as duas pistas ocupadas, uma mudança na worktree da outra pista durante uma chamada pode ser legítima (o agente dela) ou invasão.
+1. **Plano × diff por pista (pendência 18)** — ao fim de cada estágio, os arquivos alterados em cada worktree precisam estar entre os previstos no PLANO da tarefa dessa pista (+ testes). Custo: baixo (o `diff --name-only` já é lido e `arquivosPrevistos` já existe). Risco: não diz QUEM escreveu; falso positivo com arquivo legítimo fora do plano (vira aviso, não bloqueio) e com caminhos escritos de forma diferente. Detecta a invasão só quando o arquivo invadido não está no plano da vítima.
+2. **Snapshots nas lacunas + reconciliação final** — snapshot da worktree de cada pista também ENTRE as chamadas dela (nas lacunas, a única escritora possível seria a outra pista ou o humano), e reconciliação ao fim de cada tarefa: tudo o que mudou em cada worktree está nos arquivos previstos. Custo: médio (leitura extra de git no scheduler/pipeline; janelas curtas de 0,3–3 s). Risco: não cobre escrita DURANTE a chamada da vítima, que é o caso principal.
+3. **Isolamento por permissão do sistema** — negar escrita (ACL do Windows via `icacls`, ou executar cada CLI com usuário/token restrito) nas worktrees da outra pista durante a execução. Custo: alto (administração de ACL, restauração em caso de queda, interação com antivírus/indexador). Benefício: prevenção real e atribuição certa. Risco: rompe se o processo for morto sem restaurar; exige cuidado com `lane release`.
+Recomendação: 1 agora (reaproveita a pendência 18), 2 se o item 1 deixar lacunas observadas; 3 só se houver incidente real.
+
+**Verificação**: `typecheck`, `lint`, `build` e testes verdes (ver o relatório; os testes novos: `test/unit/m10a-units.test.ts` e `test/integration/m10a.test.ts`).
+
+**Pendências (estado)**
+- (31) a e b: **feitas**; c (sem liberar `head -c`, sem categoria nova): respeitada. (32) e (27): **feitas**. (33): análise acima.
+- Para o M10b: 26, 29, 13, 25, 30, 10, 23, 28, 5 (e a decisão sobre a guarda cruzada, A-5).

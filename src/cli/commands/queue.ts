@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { UsoInvalido } from '../../core/run.js';
+import { lerFlagsDeLimite, UsoInvalido } from '../../core/run.js';
 import { adicionarNaFila, cancelarTarefa, pedirParada, Scheduler } from '../../core/scheduler.js';
 import { linhasFila } from '../../core/visao.js';
 import { criarProviders } from '../../providers/index.js';
@@ -21,7 +21,9 @@ export function registerQueue(program: Command): void {
     .option('--tier <n>', 'força o tier (1–6), sem chamar o classificador')
     .option('--authorize <repos>', 'repos compartilhados liberados nesta tarefa, separados por vírgula')
     .option('--repos <repos>', 'repos lógicos envolvidos (sobrescreve a classificação), separados por vírgula')
-    .action(async (descricao: string, opts: Base & { tier?: string; authorize?: string; repos?: string }) => {
+    .option('--max-calls <n|ferramenta=n,...>', 'teto de chamadas reais desta tarefa (ex.: 8 ou claude=8,antigravity=4)')
+    .option('--max-tier <n|pista=n,...>', 'teto de tier desta tarefa (ex.: 2 ou claude=2,antigravity=1)')
+    .action(async (descricao: string, opts: Base & { tier?: string; authorize?: string; repos?: string; maxCalls?: string; maxTier?: string }) => {
       const cfg = await carregarConfig(opts.workspace);
       if (!cfg) return;
       try {
@@ -32,6 +34,7 @@ export function registerQueue(program: Command): void {
           ...(opts.tier !== undefined ? { tier: Number(opts.tier) } : {}),
           ...(authorize ? { authorize } : {}),
           ...(repos ? { repos } : {}),
+          ...lerFlagsDeLimite(opts.maxCalls, opts.maxTier),
         });
         process.stdout.write(`Tarefa ${t.id} adicionada à fila. Rode "orchestra queue start" para despachar.\n`);
       } catch (e) {

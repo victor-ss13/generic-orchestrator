@@ -14,6 +14,7 @@ const texto = z.string().min(1);
 const tier = z.number().int().min(1).max(6);
 const positivo = z.number().int().positive();
 const naoNegativo = z.number().int().min(0);
+const regexTexto = z.string().min(1).refine(padraoEhValido, { message: 'expressão regular inválida' });
 
 export const fallbackSchema = z
   .object({
@@ -49,6 +50,12 @@ const routingSchema = z
     defaultTier: tier,
     floors: z.object({ needsSchemaChange: tier, crossRepo: tier }).strict(),
     escalateAfterIteration: positivo,
+    /**
+     * Teto de tier por pista (ferramenta). Se a escalada (ou o fallback, ou a rota inicial) passaria do teto, o run
+     * para com `needs_user: tier_ceiling` ANTES da chamada acima do limite. Sem a chave da pista = sem teto.
+     * A flag `--max-tier` do `run` vale junto (vence o mais restritivo).
+     */
+    maxTierByLane: z.object({ claude: tier, antigravity: tier }).partial().strict().optional(),
   })
   .strict();
 
@@ -57,6 +64,12 @@ const pipelineSchema = z
     maxIterations: positivo,
     /** TEST STATUS: PASSED com critérios `[ ]` em aberto no TEST REPORT é inconsistência (reprompt e, persistindo, needs_user). */
     strictAcceptanceCriteria: z.boolean(),
+    /**
+     * Padrões (regex, sem diferenciar caixa) de critérios de aceite que o Tester não consegue verificar com os comandos
+     * permitidos (ex.: BOM/bytes/encoding). Se a seção de critérios do PLANO casar com algum, o Planner recebe um
+     * reprompt; persistindo, `needs_user: unverifiable_criteria`. Lista vazia desliga a checagem.
+     */
+    unverifiableCriteriaPatterns: z.array(regexTexto),
   })
   .strict();
 
@@ -65,6 +78,17 @@ const limitsSchema = z
   .object({
     /** Disjuntor: negações de permissão somadas numa iteração acima disso param a tarefa (needs_user: permission_denials). */
     maxPermissionDenialsPerIteration: z.number().int().min(0),
+    /**
+     * Quebra-loop: o Tester (e o Reviewer) falhar N vezes seguidas pelo MESMO motivo (ver core/limites.ts) para o run com
+     * `needs_user: repeated_failure`, sem nova iteração. 0 desliga; 1 não faz sentido (valores válidos: 0 ou >= 2).
+     */
+    maxRepeatedFailure: z.number().int().min(0).refine((n) => n !== 1, { message: 'use 0 (desligado) ou um valor >= 2' }),
+    /**
+     * Teto de chamadas reais por run e por ferramenta (conta cada chamada, inclusive reprompts, retentativas e o
+     * classificador). Ao chegar no teto, `needs_user: call_cap` ANTES da chamada que o ultrapassaria. {} = sem teto.
+     * A flag `--max-calls` do `run` vale junto (vence o mais restritivo).
+     */
+    maxRealCallsPerRun: z.object({ claude: positivo, antigravity: positivo }).partial().strict(),
   })
   .strict();
 
@@ -104,7 +128,6 @@ const retriesSchema = z
   })
   .strict();
 
-const regexTexto = z.string().min(1).refine(padraoEhValido, { message: 'expressão regular inválida' });
 const listaRegex = z.array(regexTexto);
 
 const padroesProviderSchema = z

@@ -4,7 +4,16 @@ import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import type { Provider, RunResult } from '../providers/provider.js';
 import { ferramentasNegadasDoPapel } from '../providers/hardening.js';
-import { comandosParaTarefa, comandosRecomendadosParaTarefa } from './comandos.js';
+import { comandosDoTesterParaTarefa, comandosParaTarefa, comandosRecomendadosParaTarefa } from './comandos.js';
+import {
+  assinaturaDoReviewer,
+  assinaturaDoTester,
+  criteriosNaoVerificaveis,
+  descreverAssinatura,
+  mesmoMotivo,
+  tetoDeChamadas,
+  tetoDeTier,
+} from './limites.js';
 import { gravarHandoff, HandoffGrandeDemais, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirLock, liberarLock } from './locks.js';
 import { calcularBackoffMs, calcularCooldown, formatarDuracao, preencherMensagem } from './cota.js';
@@ -304,6 +313,87 @@ class Pipeline {
     return false;
   }
 
+  // ---------------------------------------------------------------- limites impostos pelo código (tier e chamadas)
+
+  /**
+   * Barreira de limites, checada ANTES de cada chamada real: teto de tier da pista (a rota atual não pode estar acima)
+   * e teto de chamadas reais da ferramenta. Devolve o desfecho `needs_user` (tier_ceiling / call_cap) ou undefined.
+   */
+  async barreiraDeLimites(t: Tarefa, papel: PapelPipeline): Promise<Desfecho | undefined> {
+    const rota = t.route!;
+    const teto = tetoDeTier(this.cfg.routing.maxTierByLane, t.limitesRun, rota.lane);
+    if (teto !== undefined && rota.tier > teto) {
+      return this.desfechoDeTier(rota.tier, rota.lane, teto, `chamada do ${papel}`);
+    }
+    const cap = tetoDeChamadas(this.cfg.limits.maxRealCallsPerRun, t.limitesRun, rota.provider);
+    const feitas = t.chamadasReais?.[rota.provider] ?? 0;
+    if (cap !== undefined && feitas >= cap) {
+      await this.evento('call_cap_reached', { ferramenta: rota.provider, feitas, teto: cap, role: papel });
+      return {
+        status: 'needs_user',
+        motivo: 'call_cap',
+        detalhe:
+          `teto de chamadas reais da ferramenta ${rota.provider} atingido (${feitas} de ${cap}); a chamada do ${papel} NÃO foi feita. ` +
+          `Para continuar, revise o estado e rode: orchestra resume ${this.taskId} (o teto vale para o run inteiro; aumente limits.maxRealCallsPerRun ou abra um novo run).`,
+      };
+    }
+    return undefined;
+  }
+
+  async desfechoDeTier(tier: number, lane: ProviderId, teto: number, contexto: string): Promise<Desfecho> {
+    await this.evento('tier_ceiling', { tier, lane, teto, contexto });
+    return {
+      status: 'needs_user',
+      motivo: 'tier_ceiling',
+      detalhe:
+        `o tier ${tier} (${contexto}) passa do teto de tier ${teto} da pista ${lane}; a chamada acima do limite NÃO foi feita. ` +
+        `Revise o resultado na worktree; para permitir o tier maior ajuste routing.maxTierByLane ou --max-tier e rode: orchestra resume ${this.taskId}.`,
+    };
+  }
+
+  /** Conta uma chamada real da ferramenta (persistido ANTES da chamada: uma chamada interrompida também consumiu cota). */
+  async contarChamada(ferramenta: ProviderId): Promise<number> {
+    const atual = await this.ler();
+    const base = atual.chamadasReais ?? { claude: 0, antigravity: 0 };
+    const novo = { ...base, [ferramenta]: base[ferramenta] + 1 };
+    await this.persistir({ chamadasReais: novo });
+    return novo[ferramenta];
+  }
+
+  /**
+   * Quebra-loop (limits.maxRepeatedFailure): registra a falha do papel e para o run (`needs_user: repeated_failure`)
+   * quando o MESMO motivo (ver core/limites.ts) se repete em falhas consecutivas do mesmo papel.
+   */
+  async verificarFalhaRepetida(papel: 'tester' | 'reviewer', relatorio: string, iter: number): Promise<Desfecho | undefined> {
+    const assinatura = papel === 'tester' ? assinaturaDoTester(relatorio) : assinaturaDoReviewer(relatorio);
+    const atual = await this.ler();
+    const anterior = atual.falhasConsecutivas?.[papel];
+    const n = anterior && mesmoMotivo(anterior.assinatura, assinatura) ? anterior.n + 1 : 1;
+    await this.persistir({ falhasConsecutivas: { ...(atual.falhasConsecutivas ?? {}), [papel]: { assinatura, n, iter } } });
+    const limite = this.cfg.limits.maxRepeatedFailure;
+    if (limite > 0 && n >= limite) {
+      const motivo = descreverAssinatura(assinatura);
+      await this.evento('repeated_failure', { role: papel, iter, vezes: n, limite, motivo });
+      return {
+        status: 'needs_user',
+        motivo: 'repeated_failure',
+        detalhe:
+          `o ${papel} falhou ${n} vezes seguidas pelo mesmo motivo (limite ${limite}): ${motivo || '(sem itens extraíveis)'}. ` +
+          `Outra iteração repetiria a falha; revise o critério/ambiente e rode: orchestra resume ${this.taskId}.`,
+      };
+    }
+    return undefined;
+  }
+
+  /** Papel passou (APPROVED/PASSED): zera a contagem de falhas repetidas dele. */
+  async zerarFalhaRepetida(papel: 'tester' | 'reviewer'): Promise<void> {
+    const atual = await this.ler();
+    if (!atual.falhasConsecutivas?.[papel]) return;
+    const resto = { ...atual.falhasConsecutivas };
+    delete resto[papel];
+    await this.persistir({ falhasConsecutivas: resto });
+  }
+
   /**
    * Uma chamada de papel, com tudo em volta: patch de segurança (papéis somente leitura), snapshots,
    * retentativas de erro transitório, scope guard e contabilidade de uso. Não interpreta a resposta.
@@ -329,6 +419,10 @@ class Pipeline {
 
     for (;;) {
       if (this.interrompido) return { tipo: 'interrompido' };
+
+      // Limites impostos pelo código (teto de tier da pista e de chamadas reais da ferramenta), ANTES de qualquer chamada.
+      const barreira = await this.barreiraDeLimites(await this.ler(), papel);
+      if (barreira) return { tipo: 'fim', desfecho: barreira };
 
       // Nunca tentar durante o cooldown da pista (vale também para retentativas): a tarefa fica estacionada.
       const estadoPista = (await lerPistas(this.cfg)).lanes[rota.lane];
@@ -379,7 +473,19 @@ class Pipeline {
 
       if (!SOMENTE_LEITURA.has(papel) && !t.trabalhoIniciado) t = await this.persistir({ trabalhoIniciado: true });
       const antes = await tirarSnapshots(dirs);
-      await this.evento('role_started', { role: papel, iter, tier: rota.tier, provider: rota.provider, model: rota.model, effort: rota.effort, tentativa });
+      const chamadaN = await this.contarChamada(rota.provider);
+      const tetoChamadas = tetoDeChamadas(this.cfg.limits.maxRealCallsPerRun, t.limitesRun, rota.provider);
+      await this.evento('role_started', {
+        role: papel,
+        iter,
+        tier: rota.tier,
+        provider: rota.provider,
+        model: rota.model,
+        effort: rota.effort,
+        tentativa,
+        chamada: chamadaN,
+        teto: tetoChamadas ?? null,
+      });
       const nomeRaw = tentativa === 0 ? args.rawName : `${args.rawName}-t${tentativa}`;
       const resultado: RunResult = await provider.run({
         model: rota.model,
@@ -508,11 +614,12 @@ class Pipeline {
     papel: PapelPipeline;
     iter: number;
     montar: (correcao?: string) => string;
-    validar: (texto: string) => { ok: true; valor: V } | { ok: false; motivo: string; correcao?: string };
+    validar: (texto: string) => { ok: true; valor: V } | { ok: false; motivo: string; correcao?: string; codigoFinal?: string };
     /** Motivo do needs_user quando o reprompt não resolve (padrão: bad_output). */
     motivoFinal?: string;
   }): Promise<PassoFormato<V>> {
     let correcao: string | undefined;
+    let codigoFinal: string | undefined;
     let t = args.t;
     const arquivos = new Set<string>();
     for (let n = 0; n <= this.cfg.retries.badOutput; n++) {
@@ -539,6 +646,7 @@ class Pipeline {
         const v = args.validar(c.resultado.text);
         if (v.ok) return { tipo: 'ok', valor: v.valor, texto: c.resultado.text, arquivos: [...arquivos], producao: [...arquivos].filter((a) => !ehArquivoDeTeste(a.slice(a.indexOf(':') + 1), this.cfg.testPathGlobs)) };
         correcao = v.correcao ?? `${v.motivo}. Emita apenas o relatório no formato exigido, com a linha de status exata.`;
+        codigoFinal = v.codigoFinal;
         await this.evento('reprompt', { role: args.papel, iter: args.iter, motivo: v.motivo });
         continue;
       }
@@ -546,7 +654,7 @@ class Pipeline {
     }
     return {
       tipo: 'fim',
-      desfecho: { status: 'needs_user', motivo: args.motivoFinal ?? 'bad_output', detalhe: `a resposta do ${args.papel} continuou fora do formato após ${this.cfg.retries.badOutput} reprompt(s): ${correcao ?? ''}` },
+      desfecho: { status: 'needs_user', motivo: codigoFinal ?? args.motivoFinal ?? 'bad_output', detalhe: `a resposta do ${args.papel} continuou fora do formato após ${this.cfg.retries.badOutput} reprompt(s): ${correcao ?? ''}` },
     };
   }
 
@@ -657,6 +765,12 @@ class Pipeline {
             `Previsão para tentar de novo: ${previsao.toISOString()} (em ${formatarDuracao(previsao.getTime() - this.agoraMs())}); depois: orchestra resume ${this.taskId}.`,
         },
       };
+    }
+
+    // Teto de tier da pista de destino: o fallback não pode levar a tarefa acima do limite da outra pista.
+    const tetoFallback = tetoDeTier(this.cfg.routing.maxTierByLane, t.limitesRun, rf.lane);
+    if (tetoFallback !== undefined && rf.tier > tetoFallback) {
+      return { tipo: 'fim', desfecho: await this.desfechoDeTier(rf.tier, rf.lane, tetoFallback, `fallback de cota (${motivo})`) };
     }
 
     const pista = await this.adquirirPista(rf.lane, `fallback de cota aguarda a pista ${rf.lane}`, false);
@@ -789,6 +903,12 @@ class Pipeline {
       { event: 'iteration_advanced', de: n, para: n + 1, motivo },
     );
     if (escalou) await this.evento('escalated', { iter: n + 1, de: escalou.de, para: escalou.para });
+    // Teto de tier: a escalada passaria do limite da pista. Para AQUI, antes de qualquer chamada na rota acima do teto
+    // (a rota escalada fica gravada: um `resume` com o mesmo teto para de novo, na barreira da chamada).
+    if (escalou) {
+      const teto = tetoDeTier(this.cfg.routing.maxTierByLane, t.limitesRun, route.lane);
+      if (teto !== undefined && route.tier > teto) return this.desfechoDeTier(route.tier, route.lane, teto, `escalada da iteração ${n + 1}`);
+    }
     return undefined;
   }
 
@@ -808,6 +928,7 @@ class Pipeline {
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
       ...(comandos ? { comandos: comandos.formas } : {}),
       ...(recomendados ? { comandosRecomendados: recomendados } : {}),
+      ...(papel === 'planner' ? { comandosDoTester: comandosDoTesterParaTarefa(this.cfg, t.route!.lane, t.repos) ?? [] } : {}),
     };
   }
 
@@ -822,7 +943,22 @@ class Pipeline {
         montar: (correcao) => montarHandoff({ ...this.handoffBase(t, 'planner', iter), recentes: {}, ...(correcao ? { correcao } : {}) }).texto,
         validar: (texto) => {
           const r = extrairPlano(cortarPlano(texto), this.cfg.planSections);
-          return r.ok ? { ok: true, valor: r } : { ok: false, motivo: `PLANO incompleto: faltando ${r.faltando.join(', ')}` };
+          if (!r.ok) return { ok: false, motivo: `PLANO incompleto: faltando ${r.faltando.join(', ')}` };
+          // Critérios não verificáveis com os comandos do Tester (BOM/bytes/encoding...): reprompt ao Planner.
+          const ruins = criteriosNaoVerificaveis(r.secoes.criteriosAceite ?? '', this.cfg.pipeline.unverifiableCriteriaPatterns);
+          if (ruins.length > 0) {
+            const comandosTester = comandosDoTesterParaTarefa(this.cfg, t.route!.lane, t.repos) ?? [];
+            return {
+              ok: false,
+              codigoFinal: 'unverifiable_criteria',
+              motivo: `PLANO com ${ruins.length} critério(s) de aceite não verificável(is): ${ruins.map((l) => l.slice(0, 80)).join(' | ')}`,
+              correcao:
+                `A seção ${this.cfg.planSections.criteriosAceite} do PLANO exige verificações que o Tester não consegue fazer com os comandos que terá: ${ruins.map((l) => l.slice(0, 120)).join(' | ')}. ` +
+                `Reescreva os critérios de aceite usando SOMENTE o que dá para verificar com estes comandos: ${comandosTester.join(' ; ') || '(os comandos do handoff)'}; ` +
+                'tire bytes, BOM, encoding e fim de linha dos critérios (se for um risco, registre em "Riscos" ou "Fora de escopo"). Emita o PLANO completo, com as seções 1 a 10.',
+            };
+          }
+          return { ok: true, valor: r };
         },
       });
       if (p.tipo === 'repetir') return undefined; // fallback aplicado: a etapa roda de novo com a nova rota
@@ -923,9 +1059,12 @@ class Pipeline {
     const lastStatus = { review: p.valor as string, test: atual.lastStatus?.test ?? null };
     if (p.valor === 'APPROVED') {
       await this.persistir({ stage: 'tester', reviewValid: true, lastStatus }, { event: 'review_approved', iter });
+      await this.zerarFalhaRepetida('reviewer');
       return undefined;
     }
     await this.persistir({ reviewValid: false, lastStatus }, { event: 'review_rejected', iter });
+    const repetida = await this.verificarFalhaRepetida('reviewer', desdeRotulo(p.texto, ROTULOS.reviewReport), iter);
+    if (repetida) return repetida;
     return this.proximaIteracao(await this.ler(), 'review rejeitado');
   }
 
@@ -968,9 +1107,12 @@ class Pipeline {
     const lastStatus = { review: atual.lastStatus?.review ?? null, test: p.valor as string };
     if (p.valor === 'PASSED') {
       await this.persistir({ lastStatus }, { event: 'test_passed', iter });
+      await this.zerarFalhaRepetida('tester');
       return { status: 'done', motivo: null };
     }
     await this.persistir({ lastStatus }, { event: 'test_failed', iter });
+    const repetida = await this.verificarFalhaRepetida('tester', desdeRotulo(p.texto, ROTULOS.testReport), iter);
+    if (repetida) return repetida;
     return this.proximaIteracao(await this.ler(), 'teste falhou');
   }
 

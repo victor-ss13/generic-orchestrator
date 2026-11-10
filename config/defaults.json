@@ -59,14 +59,18 @@
       "needsSchemaChange": 4,
       "crossRepo": 5
     },
-    "escalateAfterIteration": 3
+    "escalateAfterIteration": 3,
+    "maxTierByLane": {}
   },
   "pipeline": {
     "maxIterations": 5,
-    "strictAcceptanceCriteria": true
+    "strictAcceptanceCriteria": true,
+    "unverifiableCriteriaPatterns": ["\\bBOM\\b","\\bbytes?\\b","encoding|codifica[cç][aã]o","\\bUTF-?8\\b","\\bCRLF\\b|fim de linha|\\bEOL\\b"]
   },
   "limits": {
-    "maxPermissionDenialsPerIteration": 3
+    "maxPermissionDenialsPerIteration": 3,
+    "maxRepeatedFailure": 2,
+    "maxRealCallsPerRun": {}
   },
   "timeouts": {
     "plannerMs": 900000,

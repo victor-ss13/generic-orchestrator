@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import { classificar, type ResultadoClassificacao } from './classifier.js';
-import { comandosParaTarefa, comandosRecomendadosParaTarefa } from './comandos.js';
+import { comandosDoTesterParaTarefa, comandosParaTarefa, comandosRecomendadosParaTarefa } from './comandos.js';
 import { gravarHandoff, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirPistaDaTarefa, encerrarTarefa, executarPipeline, rotaParaTarefa, type DepsPipeline } from './pipeline.js';
 import { recuperarInterrompidas } from './recovery.js';
+import { parseLimitePorFerramenta, type LimitesRun, type PorFerramenta } from './limites.js';
 import { resolverRota } from './router.js';
 import {
   atualizarTarefa,
@@ -16,6 +17,7 @@ import {
   type Tarefa,
 } from './state.js';
 import { processoVivo } from './locks.js';
+import type { Provider } from '../providers/provider.js';
 
 /** Erro de uso (opção inválida, tarefa inexistente): vira exit 1 na CLI. */
 export class UsoInvalido extends Error {
@@ -34,6 +36,28 @@ export interface OpcoesRun {
   /** Só com `dryRun`: faz a classificação REAL (uma chamada ao classificador) em vez de usar o tier padrão. */
   classify?: boolean;
   wait?: boolean;
+  /** Teto de chamadas reais neste run, por ferramenta (vale junto com limits.maxRealCallsPerRun; vence o mais restritivo). */
+  maxCalls?: PorFerramenta;
+  /** Teto de tier neste run, por pista (vale junto com routing.maxTierByLane; vence o mais restritivo). */
+  maxTier?: PorFerramenta;
+}
+
+/** Texto das flags (`8` ou `claude=8,antigravity=4`) em limites por ferramenta; Error de uso em português se inválido. */
+export function lerFlagsDeLimite(maxCalls: string | undefined, maxTier: string | undefined): Pick<OpcoesRun, 'maxCalls' | 'maxTier'> {
+  try {
+    return {
+      ...(maxCalls !== undefined ? { maxCalls: parseLimitePorFerramenta(maxCalls, '--max-calls', 1, 10_000) } : {}),
+      ...(maxTier !== undefined ? { maxTier: parseLimitePorFerramenta(maxTier, '--max-tier', 1, 6) } : {}),
+    };
+  } catch (e) {
+    throw new UsoInvalido((e as Error).message);
+  }
+}
+
+/** Limites do run gravados na tarefa (ausentes = só a config vale). */
+export function limitesDoRun(o: Pick<OpcoesRun, 'maxCalls' | 'maxTier'>): { limitesRun?: LimitesRun } {
+  if (!o.maxCalls && !o.maxTier) return {};
+  return { limitesRun: { ...(o.maxCalls ? { maxCalls: o.maxCalls } : {}), ...(o.maxTier ? { maxTier: o.maxTier } : {}) } };
 }
 
 /** Valida as opções contra a config (repos conhecidos, tier 1–6). Lança UsoInvalido. */
@@ -112,7 +136,7 @@ async function executarDryRun(cfg: ResolvedConfig, t: Tarefa): Promise<Tarefa> {
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
       ...(comandos ? { comandos: comandos.formas } : {}),
       ...(recomendados ? { comandosRecomendados: recomendados } : {}),
-      ...(papel === 'planner' ? {} : { plano: marcador }),
+      ...(papel === 'planner' ? { comandosDoTester: comandosDoTesterParaTarefa(cfg, t.route!.lane, t.repos) ?? [] } : { plano: marcador }),
       recentes: {},
     });
     const caminho = await gravarHandoff(cfg.stateDir, t.id, 1, papel, h.texto);
@@ -134,6 +158,7 @@ export async function executarRun(cfg: ResolvedConfig, opts: OpcoesRun, deps: De
     forcedTier: opts.tier ?? null,
     dryRun: opts.dryRun === true,
     wait: opts.wait === true,
+    ...limitesDoRun(opts),
     ...(opts.repos && opts.repos.length > 0 ? { repos: [...new Set(opts.repos)], reposOrigem: 'usuario' as const } : {}),
   });
   if (opts.dryRun) {
@@ -162,10 +187,21 @@ export async function classificarERotear(cfg: ResolvedConfig, id: string, deps: 
       motivoFallback: 'dry-run',
     };
   } else {
+    // A chamada ao classificador também é uma chamada real: conta para o teto da ferramenta (sem bloqueá-la).
+    const baseProvider = deps.providers[cfg.classifier.provider];
+    const provider: Provider = {
+      id: baseProvider.id,
+      run: async (req) => {
+        const atual = (await lerTarefa(cfg.stateDir, id))!;
+        const base = atual.chamadasReais ?? { claude: 0, antigravity: 0 };
+        await atualizarTarefa(cfg.stateDir, id, { chamadasReais: { ...base, [baseProvider.id]: base[baseProvider.id] + 1 } });
+        return baseProvider.run(req);
+      },
+    };
     c = await classificar({
       descricao: t.description,
       cfg,
-      provider: deps.providers[cfg.classifier.provider],
+      provider,
       ...(t.forcedTier != null ? { tierForcado: t.forcedTier } : {}),
       ...(deps.signal ? { signal: deps.signal } : {}),
     });

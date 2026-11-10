@@ -48,6 +48,8 @@ export interface EntradasHandoff {
   comandos?: string[];
   /** Formas recomendadas (pista do Antigravity, sem allow-list); vira a seção "Comandos recomendados". */
   comandosRecomendados?: string[];
+  /** Só no Planner: comandos que o Tester terá nesta pista (permitidos ou recomendados); vira a regra dos critérios verificáveis. */
+  comandosDoTester?: string[];
   /** Texto adicional ao fim (reprompt: o que estava errado na resposta anterior). */
   correcao?: string;
   /** Relatórios de iterações anteriores (podem ser omitidos se o orçamento apertar). */
@@ -104,6 +106,20 @@ export function secaoComandosRecomendados(formas: string[] | undefined): string[
   ];
 }
 
+/**
+ * Regra do Planner (seção 8 do PLANO): critérios de aceite só podem exigir o que o Tester consegue verificar com os
+ * comandos que ele terá. Evita o loop "critério não verificável → FAILED → nova iteração" sem liberar mais comandos.
+ */
+export function secaoCriteriosVerificaveis(formas: string[] | undefined): string[] {
+  if (!formas || formas.length === 0) return [];
+  return [
+    'Critérios de aceite verificáveis: na seção 8 do PLANO escreva SOMENTE critérios que o Tester consegue verificar com os comandos abaixo (os únicos que ele terá). ' +
+      'NÃO exija verificações de bytes, BOM, encoding/codificação ou fim de linha, nem nada que dependa de outro comando ou ferramenta; o que não for verificável com estes comandos vai para "Riscos" ou "Fora de escopo", não para os critérios.',
+    'Comandos do Tester:',
+    ...formas.map((f) => `  - ${f}`),
+  ];
+}
+
 function linhaAutorizacoes(e: EntradasHandoff): string {
   if (e.autorizacoes.length === 0) return 'nenhuma';
   return e.autorizacoes.map((repo) => `${repo} → ${e.cfg.repos[repo]?.shared ?? '?'}: "autorizado pelo usuário na tarefa ${e.taskId}"`).join('; ');
@@ -136,6 +152,7 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
     ...opostas.map((p) => `  - ${p}`),
     ...secaoComandos(e.comandos),
     ...secaoComandosRecomendados(e.comandosRecomendados),
+    ...(e.papel === 'planner' ? secaoCriteriosVerificaveis(e.comandosDoTester) : []),
   ].join('\n');
 
   const regras =

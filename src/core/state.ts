@@ -105,6 +105,12 @@ export interface Tarefa {
   negacoes?: Array<{ iter: number; role: string; tool: string; alvo: string }>;
   /** Pastas dos patches de segurança salvos antes de papéis somente leitura. */
   safetyPatches?: string[];
+  /** Chamadas reais por ferramenta neste run (cada tentativa, inclusive reprompts e o classificador). Persistido para o teto. */
+  chamadasReais?: { claude: number; antigravity: number };
+  /** Limites deste run vindos das flags (`--max-calls`, `--max-tier`); valem junto com os da config (vence o mais restritivo). */
+  limitesRun?: { maxCalls?: { claude?: number | undefined; antigravity?: number | undefined }; maxTier?: { claude?: number | undefined; antigravity?: number | undefined } };
+  /** Última falha de cada papel e quantas vezes seguidas se repetiu pelo mesmo motivo (quebra-loop). */
+  falhasConsecutivas?: Partial<Record<'tester' | 'reviewer', { assinatura: string[][]; n: number; iter: number }>>;
 }
 
 /**

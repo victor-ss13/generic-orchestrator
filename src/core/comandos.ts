@@ -47,3 +47,12 @@ export function comandosRecomendadosParaTarefa(
   });
   return c.formas.filter((f) => !f.startsWith('dotnet test'));
 }
+
+/** Comandos que o Tester terá nesta pista (permitidos no Claude; recomendados no Antigravity), para a regra dos critérios do Planner. */
+export function comandosDoTesterParaTarefa(
+  cfg: Pick<ResolvedConfig, 'repos'>,
+  lane: ProviderId,
+  repos: string[] | undefined,
+): string[] | undefined {
+  return comandosParaTarefa(cfg, lane, repos, 'tester')?.formas ?? comandosRecomendadosParaTarefa(cfg, lane, repos, 'tester');
+}

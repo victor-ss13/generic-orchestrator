@@ -33,6 +33,9 @@
     "forbidOppositeSuffix": true
   },
 
+  "routing": { "maxTierByLane": { "claude": 2, "antigravity": 1 } },
+  "limits": { "maxRealCallsPerRun": { "claude": 12, "antigravity": 12 } },
+
   "roles": {
     "planner": {
       "claude": { "instruction": "Leia e siga integralmente CLAUDE.md (papel Planner) e claude-agents/PIPELINE_RULES.md." },
