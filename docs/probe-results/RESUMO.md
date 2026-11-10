@@ -224,3 +224,24 @@ Tarefa: documentação XML (`<summary>` em português) nas 7 propriedades públi
 **Run:** `done` na 1ª iteração (REVIEW APPROVED + TEST PASSED), 4 chamadas (Planner 23 s, Developer 47 s, Reviewer 29 s, Tester 47 s; ~2 min 35 s no total), ~168 mil tokens somados (entrada + saída, sem cache), 0 reprompts, 0 negações. O agy não informa custo em USD. Guarda cruzada: 4 verificações, 0 diferenças. Safety patches: 2 (vazios). Diff final: 1 arquivo, +27/−0, só linhas `///`, sem CRLF nem linha existente alterada.
 
 **Observações:** o Flash `low` bastou no tier 1; os relatórios usaram os rótulos do M6. A saída JSON bruta do agy só traz a resposta final (sem rastro de ferramentas); por isso a varredura de caminhos de pastas sem sufixo no bruto encontrou apenas referências esperadas às worktrees `-antigravity`, mas **não é conclusiva** (sem rastro de ferramentas no agy; o scope guard não monitora as pastas sem sufixo). O teto de 14 chamadas reais foi **só vigilância do operador** (pendência 27: o código não o impõe). Build conferido depois do run: 0 erros, 12 avisos (NU1701). A cota real do agy não ocorreu (pendência 5 segue aberta).
+
+## 14. Execução paralela das duas pistas (Claude tier 2 e Antigravity tier 1) — PARCIAL
+
+**Item 3 da definição de pronto NÃO fechado:** concorrência provada (168,6 s de sobreposição), mas a tarefa Claude parou por interrupção manual do operador (decisão fora da lista de condições, aceita pelo autor), não pelo pipeline.
+
+Mesmo workspace, mesmo repo lógico (backend), arquivos diferentes, disparadas com ~3 s de diferença. Config temporária `routing.escalateAfterIteration: 6` (sem escalada nas 5 iterações), revertida depois. Frase de validação ("pode se limitar a dotnet build") acrescentada às duas tarefas.
+
+| Pista | Rota | Chamadas | Resultado | Diff |
+|---|---|---|---|---|
+| Antigravity | `gemini-3.8-flash-low` | 4 (Planner 45 s, Developer 65 s, Reviewer 28 s, Tester 36 s) | `done`, APPROVED + PASSED, iteração 1 | 1 arquivo, +85/−0 |
+| Claude | `claude-haiku-5-5` | 8 (Planner 41 s, Developer 63/41 s, Reviewer 25 s, Tester 35/39/22 s; Developer da iteração 3 interrompido) | interrompido pelo operador: `needs_user [interrupted]` | 1 arquivo, +23/−0 |
+
+**Concorrência:** 168,6 s de sobreposição entre chamadas das duas pistas (Planner, Developer, Reviewer e Tester simultâneos). Nenhum lock de recurso usado; nenhuma negação; nenhuma violação de escopo; safety patches 2 por pista (vazios). A guarda cruzada ficou ativa só nos instantes em que a outra pista estava ociosa (2 verificações na pista Claude, 0 diferenças) e se desligou nos demais, como projetado.
+
+**Interferência:** retrato do `git status` e HEAD das 8 worktrees antes e depois: só os dois arquivos-alvo (um por pista) mudaram; HEADs iguais; 0 remoções, 0 CRLF, sem BOM, `git diff --check` limpo nos dois. Build conferido nas duas worktrees: 0 erros, 12 avisos; baseline completo 1602 avisos.
+
+**Por que o Claude não terminou:** o Tester marcou `[ ]` em "UTF-8 sem BOM" (não verificável com os comandos liberados) e terminou `FAILED` nas iterações 1 e 2 (a 1ª depois de um reprompt por `PASSED` com critérios em aberto, defeito 21 funcionando). O padrão era determinístico; o operador interrompeu antes da 9ª chamada, por `taskkill`, sem estar previsto nas condições; regra futura: mesmo motivo de falha duas vezes seguidas = parar e perguntar. Não é defeito do código gerado.
+
+**Varredura (best-effort):** as únicas referências a pastas sem sufixo estão nas regras `deny` geradas pelo orquestrador em `*.settings.json`; o stdout dos agentes não contém nenhuma. A CLI do Claude registrou 0 negações. Na pista agy a saída só traz a resposta final (pendência 28): varredura inconclusiva.
+
+**Qualidade (Flash):** alguns `<summary>` do `gemini-3.8-flash-low` trazem exemplos genéricos inventados (não derivados do código); Reviewer e Tester aprovaram mesmo assim, então a revisão humana do diff continua necessária.

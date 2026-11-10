@@ -473,3 +473,32 @@ Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §13. Resumo: `done` (
 - (27) Teto de chamadas reais por run/sessão (ex.: `limits.maxRealCalls`) imposto pelo código.
 - (28) Varredura de caminhos no `agy`: avaliar `--output-format stream-json` (U9) para ter rastro de ferramentas.
 - (29) `dry-run` cria registros de tarefa `done` no stateDir (ruído em `status`); avaliar marcar/separar.
+
+## Fase 1 — Execução paralela das duas pistas (Claude e Antigravity) — PARCIAL
+
+**Item 3 da definição de pronto: NÃO fechado.** A concorrência foi provada (168,6 s de sobreposição entre chamadas das duas pistas), mas a tarefa da pista Claude parou por interrupção manual do operador, não por conclusão do pipeline. Fecha só quando as duas pistas terminarem sozinhas, em paralelo, depois da pendência 31.
+
+Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §14. Tarefas diferentes em arquivos diferentes do mesmo repo (documentação XML `<summary>`), uma por pista, disparadas ao mesmo tempo no mesmo workspace.
+
+**Resultado**
+- **Antigravity** (tier 1, `gemini-3.8-flash-low`): `done` na 1ª iteração, 4 chamadas (~3 min); diff +85/−0 em 1 arquivo.
+- **Claude** (tier 2, `claude-haiku-5-5`): diff correto desde a 1ª iteração (+23/−0 em 1 arquivo), mas o Tester deu `FAILED` nas iterações 1 e 2 pelo critério "UTF-8 sem BOM não verificável com os comandos liberados". O operador (a sessão do Claude Code que supervisionava) interrompeu o run na 8ª chamada, por `taskkill`, para não gastar cota compartilhada num loop determinístico. **Essa interrupção foi decisão do operador fora da lista de condições da execução; foi aceita pelo autor.** A pista Claude fica ocupada até `lane release`.
+- Chamadas reais: Claude 8 (Planner 1, Developer 3, Reviewer 1, Tester 3 incl. 1 reprompt; a última interrompida), agy 4. Teto de 12 por ferramenta respeitado (por vigilância, pendência 27).
+- Concorrência: 168,6 s de chamadas sobrepostas (as duas pistas rodaram Planner, Developer, Reviewer e Tester simultaneamente), sem locks compartilhados, 0 negações, 0 violações; retrato das 8 worktrees antes × depois: só os dois alvos mudaram, cada um na sua pista.
+- Build conferido pelo operador nas duas worktrees: 0 erros, 12 avisos (NU1701 e similares); baseline completo: 1602 avisos.
+
+**Achados**
+- A guarda cruzada se desliga sozinha com as duas pistas ocupadas (por desenho); a pista que começa primeiro tem a guarda ativa até a outra ocupar. Interferência entre pistas só é detectável por comparação externa (retrato das worktrees).
+- O limite de tier da execução (Claude ≤ 2, agy ≤ 1) só foi imposto por código via config temporária `routing.escalateAfterIteration: 6` (revertida ao final).
+- `status` continua poluído por dry-runs (7 de 9 tarefas listadas) e pelo bloco de negações do M7b (pendência 29 confirmada); o dry-run continua imprimindo o caminho de um `summary.md` inexistente (26 confirmada).
+- Varredura de pastas sem sufixo: só as regras `deny` geradas pelo orquestrador nos `*.settings.json` da pista Claude as citam; o stdout dos agentes tem 0 ocorrências e a CLI do Claude registrou 0 negações. Na pista agy a varredura continua inconclusiva (28).
+
+**Pendências novas para o M10 (não corrigidas)**
+- (30, baixa) `providers.test.ts › flags de isolamento…` estoura o timeout padrão de 5 s sob carga (dois `dotnet build` em paralelo); 3/3 verde isolado. Subir o timeout do arquivo ou isolar.
+- (31, média) Loop determinístico no Tester do Claude: o critério "UTF-8 sem BOM" (regra do workspace) não é verificável porque os "Comandos permitidos" só liberam `git … diff --stat`, e `strictAcceptanceCriteria` trata `[ ]` como falha. Consome ~4 chamadas por iteração sem convergir. **Decisão do autor — ordem de tratamento:** (a) quebra-loop quando o mesmo motivo de falha se repete em iterações consecutivas (`needs_user`); (b) regra no handoff do Planner: critérios de aceite só podem exigir o que é verificável com os comandos permitidos; (c) **sem** liberar `head -c` e **sem** criar a categoria "não verificável por ambiente".
+- (32, média) Sem teto de tier no código (`routing.maxTier` por pista/execução): a regra "pista para com `needs_user` se a escalada passar do limite" não é implementável sem config temporária.
+- (33, baixa) Guarda cruzada desligada no paralelo: avaliar guarda por pasta alvo (comparar apenas fora dos arquivos previstos no plano) para funcionar com as duas pistas ocupadas.
+- Reforço de (27): o teto de chamadas por ferramenta é só vigilância do operador; um contador no orquestrador (e parada limpa em N) evitaria o `taskkill` manual.
+- **Achado de qualidade (Flash):** alguns `<summary>` gerados pelo `gemini-3.8-flash-low` trazem exemplos genéricos inventados, que não vêm do código (suposições sobre o que o campo "poderia" conter). A revisão humana do diff continua necessária mesmo com Reviewer e Tester aprovando.
+
+**Regra operacional para o futuro (aceita pelo autor):** o mesmo motivo de falha duas vezes seguidas = parar a execução e perguntar ao autor, em vez de seguir ou interromper por conta própria.
