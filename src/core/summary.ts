@@ -145,6 +145,11 @@ export async function escreverResumo(cfg: ResolvedConfig, taskId: string, detalh
       avisos.push(`Atenção (migration): ${e.event}`);
     }
   }
+  const checagens = eventos.filter((e) => e.event === 'cross_lane_guard_checked');
+  if (checagens.length > 0) {
+    const dif = checagens.reduce((n, e) => n + Number(e.diferencas ?? 0), 0);
+    avisos.push(`Guarda cruzada (outra pista): ${checagens.length} verificação(ões) antes/depois de chamadas; ${dif === 0 ? 'nenhuma diferença' : `${dif} DIFERENÇA(S)`}.`);
+  }
   for (const a of t.avisos ?? []) avisos.push(a);
   if ((t.safetyPatches ?? []).length > 0) {
     avisos.push(`${t.safetyPatches!.length} patch(es) de segurança salvo(s) em ${join(base, 'safety')} (antes de papéis somente leitura).`);

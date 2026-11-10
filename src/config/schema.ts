@@ -179,9 +179,16 @@ export const workspaceSchema = z
       .object({
         sharedRequiresAuthorization: z.boolean().default(true),
         forbidOppositeSuffix: z.boolean().default(true),
+        /**
+         * Guarda cruzada: com a OUTRA pista ociosa, o scope guard tira snapshot (somente leitura) das worktrees dela
+         * antes e depois de cada chamada de agente; qualquer diferença é violação. Desligada por padrão.
+         */
+        crossLaneGuard: z.boolean().default(false),
       })
       .strict()
-      .default({ sharedRequiresAuthorization: true, forbidOppositeSuffix: true }),
+      .default({ sharedRequiresAuthorization: true, forbidOppositeSuffix: true, crossLaneGuard: false }),
+    /** Branch esperada nas worktrees de cada pista (ex.: tasks/claude), conferida antes de ocupar a pista. */
+    laneBranches: z.object({ claude: texto, antigravity: texto }).strict().optional(),
     roles: z
       .object({ planner: papel, developer: papel, reviewer: papel, tester: papel })
       .strict(),

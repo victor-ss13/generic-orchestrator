@@ -307,3 +307,11 @@ Códigos de saída: 0 ok; 1 erro de uso/config; 2 tarefa `blocked`/`needs_user`;
 "repos": { "backend": { "shared": "...", "worktrees": { }, "solution": "App.sln" } }  // opcional; relativa à worktree; habilita dotnet build/test na allow-list
 ```
 Allow-list do Claude por papel (gerada com o caminho de cada worktree da tarefa; ver `01` §6): `git -C <worktree> status|diff|log` (todos) e `dotnet build|test <solution>` (developer e tester). `PowerShell` é negado a todos. O handoff da pista do Claude traz a seção "Comandos permitidos" com as formas exatas.
+
+## 10. Pré-M7c: branch por pista, guarda cruzada e comandos recomendados
+
+```jsonc
+"laneBranches": { "claude": "tasks/claude", "antigravity": "tasks/antigravity" },  // opcional; conferida (só leitura) antes de ocupar a pista
+"access": { "sharedRequiresAuthorization": true, "forbidOppositeSuffix": true, "crossLaneGuard": false }  // true: snapshots da OUTRA pista (se ociosa) antes/depois de cada chamada
+```
+Branch divergente na pista da tarefa: recusa (`waiting_lane`) com a lista repo/branch atual/esperada. Guarda cruzada: qualquer diferença na outra pista = `needs_user: scope_violation`; outra pista ocupada = guarda desligada com aviso. O handoff da pista do Antigravity traz "Comandos recomendados" (não impostos por permissão); a pista do Claude, "Comandos permitidos".

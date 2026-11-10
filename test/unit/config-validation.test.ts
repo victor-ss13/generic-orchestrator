@@ -31,7 +31,7 @@ describe('resolveConfig: caso válido', () => {
     expect(cfg.repos.app?.worktrees.claude).toBe(resolve(raizFicticia(), 'app-claude'));
     expect(cfg.stateDir).toBe(resolve(raizFicticia(), '.orchestra'));
     expect(cfg.bins).toEqual({ claude: 'claude', agy: 'agy' });
-    expect(cfg.access).toEqual({ sharedRequiresAuthorization: true, forbidOppositeSuffix: true });
+    expect(cfg.access).toEqual({ sharedRequiresAuthorization: true, forbidOppositeSuffix: true, crossLaneGuard: false });
   });
 
   it('merge: workspace sobrescreve só o campo informado de routing.floors', () => {

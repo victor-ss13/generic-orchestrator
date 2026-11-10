@@ -39,6 +39,8 @@ export interface ResolvedConfig {
   bins: { claude: string; agy: string };
   repos: Record<string, ResolvedRepo>;
   access: WorkspaceConfig['access'];
+  /** Branch esperada por pista (opcional), conferida antes de ocupar a pista. */
+  laneBranches: WorkspaceConfig['laneBranches'];
   roles: WorkspaceConfig['roles'];
   testPathGlobs: string[];
   resources: WorkspaceConfig['resources'];
@@ -191,6 +193,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     bins: { claude: ws.bins.claude, agy: ws.bins.agy },
     repos,
     access: ws.access,
+    laneBranches: ws.laneBranches,
     roles: ws.roles,
     testPathGlobs: ws.testPathGlobs,
     resources: ws.resources,

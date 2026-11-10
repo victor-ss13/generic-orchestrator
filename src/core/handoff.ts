@@ -46,6 +46,8 @@ export interface EntradasHandoff {
   repos?: string[];
   /** Formas exatas dos comandos Bash permitidos (só pista do Claude); vira a seção "Comandos permitidos". */
   comandos?: string[];
+  /** Formas recomendadas (pista do Antigravity, sem allow-list); vira a seção "Comandos recomendados". */
+  comandosRecomendados?: string[];
   /** Texto adicional ao fim (reprompt: o que estava errado na resposta anterior). */
   correcao?: string;
   /** Relatórios de iterações anteriores (podem ser omitidos se o orçamento apertar). */
@@ -90,6 +92,18 @@ export function secaoComandos(formas: string[] | undefined): string[] {
   ];
 }
 
+/**
+ * Seção "Comandos recomendados" (pista do Antigravity). Não é aplicada por permissão: o agy não tem allow-list.
+ * É orientação para evitar comandos compostos e mudança de diretório.
+ */
+export function secaoComandosRecomendados(formas: string[] | undefined): string[] {
+  if (!formas || formas.length === 0) return [];
+  return [
+    'Comandos recomendados (recomendação, não imposta por permissão). Use estas formas, um comando por vez; NÃO use cd nem pipes (|), nem encadeie com && ou ;; não troque o caminho:',
+    ...formas.map((f) => `  - ${f}`),
+  ];
+}
+
 function linhaAutorizacoes(e: EntradasHandoff): string {
   if (e.autorizacoes.length === 0) return 'nenhuma';
   return e.autorizacoes.map((repo) => `${repo} → ${e.cfg.repos[repo]?.shared ?? '?'}: "autorizado pelo usuário na tarefa ${e.taskId}"`).join('; ');
@@ -121,6 +135,7 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
     'Pastas proibidas: pasta(s) do sufixo oposto (não acessar, nem ler, listar ou buscar):',
     ...opostas.map((p) => `  - ${p}`),
     ...secaoComandos(e.comandos),
+    ...secaoComandosRecomendados(e.comandosRecomendados),
   ].join('\n');
 
   const regras =

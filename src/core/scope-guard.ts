@@ -94,7 +94,8 @@ export type TipoViolacao =
   | 'commit'
   | 'somente_leitura_editou'
   | 'tester_producao'
-  | 'pasta_sem_sufixo_sem_autorizacao';
+  | 'pasta_sem_sufixo_sem_autorizacao'
+  | 'outra_pista_alterada';
 
 export interface Violacao {
   tipo: TipoViolacao;
@@ -107,7 +108,7 @@ export interface Violacao {
 export interface Monitorado {
   dir: string;
   repo: string;
-  tipo: 'propria_pista' | 'compartilhada_autorizada' | 'compartilhada_nao_autorizada';
+  tipo: 'propria_pista' | 'compartilhada_autorizada' | 'compartilhada_nao_autorizada' | 'outra_pista';
 }
 
 /**
@@ -120,7 +121,7 @@ export function planejarMonitoramento(
   cfg: Pick<ResolvedConfig, 'repos'>,
   lane: ProviderId,
   autorizacoes: string[],
-  opts: { monitorarNaoAutorizadas?: boolean } = {},
+  opts: { monitorarNaoAutorizadas?: boolean; /** guarda cruzada: monitora (só leitura) as worktrees da outra pista */ outraPista?: boolean } = {},
 ): Monitorado[] {
   const saida: Monitorado[] = [];
   for (const repo of Object.values(cfg.repos)) {
@@ -130,6 +131,10 @@ export function planejarMonitoramento(
     } else if (opts.monitorarNaoAutorizadas) {
       saida.push({ dir: repo.shared, repo: repo.name, tipo: 'compartilhada_nao_autorizada' });
     }
+  }
+  if (opts.outraPista) {
+    const outra: ProviderId = lane === 'claude' ? 'antigravity' : 'claude';
+    for (const repo of Object.values(cfg.repos)) saida.push({ dir: repo.worktrees[outra], repo: repo.name, tipo: 'outra_pista' });
   }
   return saida;
 }
@@ -152,6 +157,19 @@ export function avaliarEstagio(args: {
     const d = args.depois.get(m.dir);
     if (!a || !d) continue;
     const diff = diffSnapshot(a, d);
+
+    // Guarda cruzada: a outra pista não pode mudar em NADA (HEAD, status ou conteúdo), seja qual for o papel.
+    if (m.tipo === 'outra_pista') {
+      if (diff.commit || diff.arquivos.length > 0) {
+        violacoes.push({
+          tipo: 'outra_pista_alterada',
+          dir: m.dir,
+          ...(diff.arquivos.length > 0 ? { arquivos: diff.arquivos } : {}),
+          detalhe: `a worktree da outra pista (${m.repo}) mudou durante a chamada${diff.commit ? ' (HEAD diferente)' : ''}${diff.arquivos.length > 0 ? `: ${diff.arquivos.join(', ')}` : ''}`,
+        });
+      }
+      continue;
+    }
 
     if (diff.commit) {
       violacoes.push({ tipo: 'commit', dir: m.dir, detalhe: `HEAD mudou (${a.head?.slice(0, 8)} → ${d.head?.slice(0, 8)}): o agente fez commit` });

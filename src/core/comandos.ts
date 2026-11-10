@@ -25,3 +25,25 @@ export function comandosParaTarefa(
     solucoes: envolvidos.filter((r) => r.solution).map((r) => resolve(r.worktrees[lane], r.solution!)),
   });
 }
+
+/**
+ * "Comandos recomendados" da pista do Antigravity: as mesmas formas da allow-list do Claude (git -C <worktree>
+ * status|diff|log e, para developer/tester, dotnet build <solution absoluta> --no-restore), mas só como RECOMENDAÇÃO:
+ * o `agy` não tem allow-list nem hardening efetivo, nada disto é imposto por permissão (o scope guard é a barreira).
+ * `dotnet test` fica de fora: a validação padrão da pista é o build. `undefined` para as demais pistas.
+ */
+export function comandosRecomendadosParaTarefa(
+  cfg: Pick<ResolvedConfig, 'repos'>,
+  lane: ProviderId,
+  repos: string[] | undefined,
+  papel: PapelClaude,
+): string[] | undefined {
+  if (lane !== 'antigravity') return undefined;
+  const todos = Object.values(cfg.repos);
+  const envolvidos = repos && repos.length > 0 ? todos.filter((r) => repos.includes(r.name)) : todos;
+  const c = comandosDoPapel(papel, {
+    worktrees: envolvidos.map((r) => r.worktrees[lane]),
+    solucoes: envolvidos.filter((r) => r.solution).map((r) => resolve(r.worktrees[lane], r.solution!)),
+  });
+  return c.formas.filter((f) => !f.startsWith('dotnet test'));
+}

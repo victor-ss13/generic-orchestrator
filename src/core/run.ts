@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import { classificar, type ResultadoClassificacao } from './classifier.js';
-import { comandosParaTarefa } from './comandos.js';
+import { comandosParaTarefa, comandosRecomendadosParaTarefa } from './comandos.js';
 import { gravarHandoff, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirPistaDaTarefa, encerrarTarefa, executarPipeline, rotaParaTarefa, type DepsPipeline } from './pipeline.js';
 import { recuperarInterrompidas } from './recovery.js';
@@ -100,6 +100,7 @@ async function executarDryRun(cfg: ResolvedConfig, t: Tarefa): Promise<Tarefa> {
   const marcador = '(será produzido pelo Planner durante a execução real; este é um dry-run)';
   for (const papel of PAPEIS) {
     const comandos = comandosParaTarefa(cfg, t.route!.lane, t.repos, papel);
+    const recomendados = comandosRecomendadosParaTarefa(cfg, t.route!.lane, t.repos, papel);
     const h = montarHandoff({
       papel,
       iter: 1,
@@ -110,6 +111,7 @@ async function executarDryRun(cfg: ResolvedConfig, t: Tarefa): Promise<Tarefa> {
       autorizacoes: t.authorizations ?? [],
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
       ...(comandos ? { comandos: comandos.formas } : {}),
+      ...(recomendados ? { comandosRecomendados: recomendados } : {}),
       ...(papel === 'planner' ? {} : { plano: marcador }),
       recentes: {},
     });

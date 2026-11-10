@@ -12,6 +12,8 @@ const PERMITIDOS: ReadonlyArray<readonly string[]> = [
   ['rev-parse', 'HEAD'],
   ['rev-parse', '--is-inside-work-tree'],
   ['rev-parse', '--show-toplevel'],
+  // Conferência da branch esperada da pista (laneBranches), antes de ocupá-la.
+  ['rev-parse', '--abbrev-ref', 'HEAD'],
   ['diff', '--stat'],
   ['diff', '--name-status'],
   // M7: resumo final e patch de segurança (somente leitura; --binary só gera texto na saída padrão).

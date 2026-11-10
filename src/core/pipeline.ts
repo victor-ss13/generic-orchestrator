@@ -4,7 +4,7 @@ import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import type { Provider, RunResult } from '../providers/provider.js';
 import { ferramentasNegadasDoPapel } from '../providers/hardening.js';
-import { comandosParaTarefa } from './comandos.js';
+import { comandosParaTarefa, comandosRecomendadosParaTarefa } from './comandos.js';
 import { gravarHandoff, HandoffGrandeDemais, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirLock, liberarLock } from './locks.js';
 import { calcularBackoffMs, calcularCooldown, formatarDuracao, preencherMensagem } from './cota.js';
@@ -128,6 +128,8 @@ class Pipeline {
 
   /** Negações de permissão por iteração, nesta execução do pipeline (base do disjuntor). */
   private readonly negacoesPorIteracao = new Map<number, number>();
+  /** Último estado da guarda cruzada (para registrar só as mudanças). */
+  private estadoGuardaCruzada: 'ativa' | 'desligada' | undefined;
 
   // ---------------------------------------------------------------- estado
 
@@ -274,6 +276,34 @@ class Pipeline {
     return out;
   }
 
+  private async outraPistaOciosa(lane: ProviderId): Promise<boolean> {
+    const outra: ProviderId = lane === 'claude' ? 'antigravity' : 'claude';
+    return (await lerPistas(this.cfg)).lanes[outra].status === 'idle';
+  }
+
+  /** Registra (evento + aviso no status) uma mudança do estado da guarda cruzada. */
+  private async avisarGuardaCruzada(estado: 'ativa' | 'desligada', motivo: string): Promise<void> {
+    if (this.estadoGuardaCruzada === estado) return;
+    this.estadoGuardaCruzada = estado;
+    await this.evento('cross_lane_guard', { estado, motivo });
+    if (estado === 'desligada') {
+      const aviso = `Guarda cruzada DESLIGADA: ${motivo}.`;
+      const atual = await this.ler();
+      if (!(atual.avisos ?? []).includes(aviso)) await this.persistir({ avisos: [...(atual.avisos ?? []), aviso] });
+    }
+  }
+
+  /** `access.crossLaneGuard` ligada E a outra pista ociosa. Ocupada: desliga com aviso no status. */
+  private async guardaCruzadaAtiva(lane: ProviderId): Promise<boolean> {
+    if (!this.cfg.access.crossLaneGuard) return false;
+    if (await this.outraPistaOciosa(lane)) {
+      await this.avisarGuardaCruzada('ativa', 'a outra pista está ociosa: snapshots somente leitura antes e depois de cada chamada');
+      return true;
+    }
+    await this.avisarGuardaCruzada('desligada', 'a outra pista está ocupada por outra tarefa');
+    return false;
+  }
+
   /**
    * Uma chamada de papel, com tudo em volta: patch de segurança (papéis somente leitura), snapshots,
    * retentativas de erro transitório, scope guard e contabilidade de uso. Não interpreta a resposta.
@@ -289,9 +319,9 @@ class Pipeline {
     let t = args.t;
     const rota = t.route!;
     const provider = this.deps.providers[rota.provider];
-    const monitorados = planejarMonitoramento(this.cfg, rota.lane, t.authorizations ?? [], {});
+    let monitorados = planejarMonitoramento(this.cfg, rota.lane, t.authorizations ?? [], {});
     const comandos = comandosParaTarefa(this.cfg, rota.lane, t.repos, papel);
-    const dirs = monitorados.map((m) => m.dir);
+    let dirs = monitorados.map((m) => m.dir);
     const timeoutMs = this.cfg.timeouts[`${papel}Ms` as const];
     const arquivos = new Set<string>();
     let tentativa = 0;
@@ -317,6 +347,11 @@ class Pipeline {
           desfecho: { status: 'blocked', motivo: 'max_attempts', detalhe: `${tentativa} tentativas na chamada do ${papel} (teto retries.maxAttemptsPerCall)` },
         };
       }
+
+      // Guarda cruzada (opcional): a outra pista só é monitorada enquanto estiver ociosa; avaliada a cada tentativa.
+      const guardaCruzada = await this.guardaCruzadaAtiva(rota.lane);
+      monitorados = planejarMonitoramento(this.cfg, rota.lane, t.authorizations ?? [], { outraPista: guardaCruzada });
+      dirs = monitorados.map((m) => m.dir);
 
       // Patch de segurança ANTES de cada chamada de papel somente leitura (o modo plan do agy não impede escrita).
       if (SOMENTE_LEITURA.has(papel)) {
@@ -385,7 +420,17 @@ class Pipeline {
 
       // Scope guard: sempre, inclusive depois de falha (o agente pode ter escrito antes de cair).
       const depois = await tirarSnapshots(dirs);
-      const violacoes = avaliarEstagio({ papel, monitorados, antes, depois, testPathGlobs: this.cfg.testPathGlobs });
+      // Se a outra pista foi ocupada durante a chamada (outra tarefa), a diferença pode ser legítima: descarta a comparação.
+      let avaliados = monitorados;
+      if (guardaCruzada && !(await this.outraPistaOciosa(rota.lane))) {
+        avaliados = monitorados.filter((m) => m.tipo !== 'outra_pista');
+        await this.avisarGuardaCruzada('desligada', 'a outra pista foi ocupada durante a chamada; comparação descartada');
+      }
+      const violacoes = avaliarEstagio({ papel, monitorados: avaliados, antes, depois, testPathGlobs: this.cfg.testPathGlobs });
+      if (avaliados.some((m) => m.tipo === 'outra_pista')) {
+        const diferencas = violacoes.filter((v) => v.tipo === 'outra_pista_alterada').length;
+        await this.evento('cross_lane_guard_checked', { role: papel, iter, tentativa: tentativa - 1, pastas: avaliados.filter((m) => m.tipo === 'outra_pista').length, diferencas });
+      }
       for (const m of monitorados) {
         const a = antes.get(m.dir);
         const d = depois.get(m.dir);
@@ -751,6 +796,7 @@ class Pipeline {
 
   private handoffBase(t: Tarefa, papel: PapelPipeline, iter: number) {
     const comandos = comandosParaTarefa(this.cfg, t.route!.lane, t.repos, papel);
+    const recomendados = comandosRecomendadosParaTarefa(this.cfg, t.route!.lane, t.repos, papel);
     return {
       papel,
       iter,
@@ -761,6 +807,7 @@ class Pipeline {
       autorizacoes: t.authorizations ?? [],
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
       ...(comandos ? { comandos: comandos.formas } : {}),
+      ...(recomendados ? { comandosRecomendados: recomendados } : {}),
     };
   }
 

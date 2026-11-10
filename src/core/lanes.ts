@@ -90,6 +90,33 @@ export async function verificarWorktrees(cfg: Pick<ResolvedConfig, 'repos'>, lan
   return out;
 }
 
+export interface SituacaoBranch {
+  repo: string;
+  path: string;
+  esperada: string;
+  atual: string | null;
+  erro?: string;
+}
+
+/**
+ * Confere (somente leitura, `git rev-parse --abbrev-ref HEAD`) se as worktrees da pista estão na branch esperada
+ * (`laneBranches`). Sem `laneBranches` configurada, não há o que conferir. Devolve só as divergentes.
+ */
+export async function verificarBranches(cfg: Pick<ResolvedConfig, 'repos' | 'laneBranches'>, lane: ProviderId): Promise<SituacaoBranch[]> {
+  const esperada = cfg.laneBranches?.[lane];
+  if (!esperada) return [];
+  const ruins: SituacaoBranch[] = [];
+  for (const { repo, path } of worktreesDaPista(cfg, lane)) {
+    try {
+      const atual = (await gitReadonly(path, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim();
+      if (atual !== esperada) ruins.push({ repo, path, esperada, atual });
+    } catch (e) {
+      ruins.push({ repo, path, esperada, atual: null, erro: (e as Error).message });
+    }
+  }
+  return ruins;
+}
+
 export type ResultadoOcupar = { ok: true; estado: EstadoPista } | { ok: false; motivo: string };
 
 /**
@@ -125,6 +152,15 @@ export async function ocuparPista(
         .map((p) => (p.erro ? `${p.repo} (inacessível)` : `${p.repo} (${p.alteracoes.length} alteração(ões))`))
         .join(', ');
       return { ok: false, motivo: `worktree da pista ${lane} não está limpa: ${detalhe}` };
+    }
+
+    // Pendência 16: branch errada na worktree da pista = recusa clara, antes de ocupar (nada é alterado).
+    const branchesRuins = await verificarBranches(cfg, lane);
+    if (branchesRuins.length > 0) {
+      const detalhe = branchesRuins
+        .map((b) => (b.erro ? `${b.repo} (inacessível)` : `${b.repo} (está em ${b.atual}, esperada ${b.esperada})`))
+        .join(', ');
+      return { ok: false, motivo: `worktree da pista ${lane} fora da branch esperada: ${detalhe}` };
     }
 
     const novo: EstadoPista = { status: 'busy', taskId, since: new Date().toISOString(), cooldownUntil: atual.cooldownUntil };
