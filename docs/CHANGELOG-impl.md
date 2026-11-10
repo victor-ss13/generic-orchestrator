@@ -455,3 +455,21 @@ Resposta às pendências (17), (19), (20), (21) e ao pedido de disjuntor. Zero c
 - `git diff` aceita `--output=<arquivo>` (grava arquivo); a allow-list do Claude casa por prefixo (`git -C <wt> diff:*`). Na pista do agy não há allow-list. O scope guard (e, agora, a guarda cruzada) detecta o efeito; a prevenção fica para o M10.
 - `dotnet build/test` executam alvos definidos nos projetos: um Developer que edite um `.csproj`/`.targets` pode causar execução arbitrária no build seguinte.
 - **(25) Pendência:** negar `--output` em `git diff` (regra de deny específica na pista do Claude e verificação do comando na trava) — M10.
+
+## M7c — Primeira execução real na pista do Antigravity (tier 1) — aguardando aprovação do autor, NÃO commitado
+
+Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §13. Resumo: `done` (APPROVED + PASSED) na 1ª iteração, 4 chamadas reais no run (+2 do pré-teste B-1), só `gemini-3.8-flash-low`, ~2 min 35 s, 0 negações, 0 violações, guarda cruzada com 4 verificações e 0 diferenças. Diff de 1 arquivo: +27/−0, só comentários `<summary>` em português; sem alteração de EOL. Nenhuma outra worktree (8 verificadas) alterada; HEADs intactos; nada commitado em repo GenialClin.
+
+**Achados**
+- B-1: o `agy` (accept-edits) executa `git -C <worktree> status` e `dotnet build <sln> --no-restore` sem pedir confirmação. O build rodou em segundo plano e o agy esperou (stderr: "root agent idle; waiting up to …").
+- **O teto de 14 chamadas reais foi só vigilância do operador (pendência 27):** o código não tem contador de chamadas (só `maxAttemptsPerCall`, `maxIterations` e o disjuntor de permissão).
+- **A varredura de pastas sem sufixo NÃO é conclusiva.** `--output-format json` do agy só traz a resposta final, sem rastro de ferramentas: a saída bruta não mostra quais caminhos o agente acessou. A varredura achou só referências esperadas às worktrees `-antigravity` (e `-claude` apenas nas listas de proibidas dos handoffs), mas isso não prova ausência de acesso. O scope guard não monitora as pastas sem sufixo e o agente delas estava ativo; só o prompt as protege.
+- Build conferido pelo operador depois do run (mesmo comando, `--no-restore`): 0 erros e 12 avisos (todos NU1701, pacote de terceiros), igual ao TEST REPORT. Os 5574 (pré-teste) e 1602 (DEV REPORT) são relatos do agy não confirmados.
+- Worktree antigravity do backend segue suja com o resultado (D10): nova tarefa nessa pista só depois de o autor commitar ou limpar.
+
+**Pendências para o M10 (não corrigidas)**
+- (23) O `agy` não tem allow/deny efetivo; comandos são só recomendação (já registrada).
+- (26) O `run --dry-run` imprime o caminho do `summary.md`, mas o arquivo não é criado.
+- (27) Teto de chamadas reais por run/sessão (ex.: `limits.maxRealCalls`) imposto pelo código.
+- (28) Varredura de caminhos no `agy`: avaliar `--output-format stream-json` (U9) para ter rastro de ferramentas.
+- (29) `dry-run` cria registros de tarefa `done` no stateDir (ruído em `status`); avaliar marcar/separar.

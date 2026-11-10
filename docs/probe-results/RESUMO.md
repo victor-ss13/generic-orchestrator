@@ -214,3 +214,13 @@ Pista do Claude, um repositório .NET, `--setting-sources project,local`, mesmo 
 | 3 | `dotnet build <solution absoluta> --no-restore` | 0 | compilou: 0 erros, 12 avisos de pacotes de terceiros, ~27 s de chamada |
 
 **Conclusões:** (1) a sintaxe `Bash(git -C <caminho> status:*)` e `Bash(dotnet build <caminho>:*)`, com barras normais (`D:/…`), casa com os comandos nessa mesma forma; (2) a dúvida sobre curinga no meio da regra deixa de existir: o caminho fica fixo, sem curinga; (3) com `PowerShell` em `--disallowedTools` o agente usou a ferramenta Bash, como instruído. **Limite:** as 3 chamadas pediram a forma exata; não se testou o agente improvisando (cd, pipe), que continua negado e vai ao disjuntor. Nenhum arquivo do projeto foi alterado; o build gera `bin/obj`, já ignorados pelo git.
+
+## 13. M7c — primeira execução real na pista do Antigravity (tier 1)
+
+Tarefa: documentação XML (`<summary>` em português) nas 7 propriedades públicas de uma entidade de domínio .NET, um arquivo, sem migration. `--tier 1 --repos <backend> --wait`, sem `--authorize`. Modelo `gemini-3.8-flash` com esforço `low`. Config do workspace com `laneBranches` e `access.crossLaneGuard: true`.
+
+**Pré-teste B-1 (2 chamadas, `--mode accept-edits`, sem editar):** `git -C <worktree> status --porcelain` (~6 s) e `dotnet build <sln> --no-restore` (~163 s, 0 erros) executados **sem pedido de confirmação**. O agy rodou o build em segundo plano e esperou (stderr: "root agent idle; waiting up to …"). Worktree intacta.
+
+**Run:** `done` na 1ª iteração (REVIEW APPROVED + TEST PASSED), 4 chamadas (Planner 23 s, Developer 47 s, Reviewer 29 s, Tester 47 s; ~2 min 35 s no total), ~168 mil tokens somados (entrada + saída, sem cache), 0 reprompts, 0 negações. O agy não informa custo em USD. Guarda cruzada: 4 verificações, 0 diferenças. Safety patches: 2 (vazios). Diff final: 1 arquivo, +27/−0, só linhas `///`, sem CRLF nem linha existente alterada.
+
+**Observações:** o Flash `low` bastou no tier 1; os relatórios usaram os rótulos do M6. A saída JSON bruta do agy só traz a resposta final (sem rastro de ferramentas); por isso a varredura de caminhos de pastas sem sufixo no bruto encontrou apenas referências esperadas às worktrees `-antigravity`, mas **não é conclusiva** (sem rastro de ferramentas no agy; o scope guard não monitora as pastas sem sufixo). O teto de 14 chamadas reais foi **só vigilância do operador** (pendência 27: o código não o impõe). Build conferido depois do run: 0 erros, 12 avisos (NU1701). A cota real do agy não ocorreu (pendência 5 segue aberta).
