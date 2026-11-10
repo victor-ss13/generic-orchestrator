@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { padraoEhValido } from '../providers/padroes.js';
 
 export const PROVIDERS = ['claude', 'antigravity'] as const;
 export type ProviderId = (typeof PROVIDERS)[number];
@@ -81,8 +82,34 @@ const retriesSchema = z
     overloaded: naoNegativo,
     timeout: naoNegativo,
     badOutput: naoNegativo,
+    /** Backoff exponencial do overloaded: base * 2^(n-1), com jitter, limitado por backoffMaxMs. */
+    backoffBaseMs: positivo,
+    backoffMaxMs: positivo,
+    /** Teto global de tentativas (1 chamada + retentativas de qualquer tipo) por chamada de papel. */
+    maxAttemptsPerCall: positivo,
   })
   .strict();
+
+const regexTexto = z.string().min(1).refine(padraoEhValido, { message: 'expressão regular inválida' });
+const listaRegex = z.array(regexTexto);
+
+const padroesProviderSchema = z
+  .object({ quota: listaRegex, 'rate-limit': listaRegex, overloaded: listaRegex, auth: listaRegex })
+  .strict();
+
+/** Padrões de erro por provider (M9). No workspace, as listas são ACRESCENTADAS às dos defaults. */
+export const errorPatternsSchema = z.object({ claude: padroesProviderSchema, antigravity: padroesProviderSchema }).strict();
+
+export const formatoResetSchema = z
+  .object({
+    pattern: regexTexto,
+    kind: z.enum(['iso', 'segundos', 'minutos', 'horas', 'hora12', 'hora24']),
+  })
+  .strict();
+
+const mensagemPorProvider = z.object({ claude: texto, antigravity: texto }).strict();
+/** Mensagens ao usuário (PT-BR). Placeholders: {id} (tarefa), {bin} (executável), {erro} (mensagem da CLI). */
+export const messagesSchema = z.object({ auth: mensagemPorProvider, cliMissing: mensagemPorProvider }).strict();
 
 /** Conteúdo de config/defaults.json (núcleo genérico). */
 export const defaultsSchema = z
@@ -95,6 +122,9 @@ export const defaultsSchema = z
     quota: quotaSchema,
     retries: retriesSchema,
     planSections: planSectionsSchema,
+    errorPatterns: errorPatternsSchema,
+    resetAtFormats: z.array(formatoResetSchema),
+    messages: messagesSchema,
   })
   .strict();
 
@@ -157,6 +187,21 @@ export const workspaceSchema = z
     quota: quotaSchema.partial().optional(),
     retries: retriesSchema.partial().optional(),
     planSections: planSectionsSchema.partial().optional(),
+    errorPatterns: z
+      .object({
+        claude: padroesProviderSchema.partial().optional(),
+        antigravity: padroesProviderSchema.partial().optional(),
+      })
+      .strict()
+      .optional(),
+    resetAtFormats: z.array(formatoResetSchema).optional(),
+    messages: z
+      .object({
+        auth: mensagemPorProvider.partial().optional(),
+        cliMissing: mensagemPorProvider.partial().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 

@@ -65,6 +65,8 @@ export interface Tarefa {
   pid: number | null;
   /** Motivo de blocked/needs_user/failed, por exemplo `interrupted`. */
   motivo: string | null;
+  /** Instruções/detalhe do último desfecho (ex.: como autenticar a CLI), mostrado na mensagem final. */
+  detalhe?: string | null;
 
   // ---- Campos do pipeline (M7). Opcionais: tarefas antigas (M5) não os têm. ----
   /** Repos compartilhados liberados pelo usuário nesta tarefa (`--authorize`). */

@@ -2,10 +2,11 @@ import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
-import { lerPistas, liberarPista, ocuparPista } from './lanes.js';
+import { cooldownAtivo, lerPistas, liberarPista, ocuparPista } from './lanes.js';
 import { adquirirLock, lerLock, liberarLock, lockOrfao, processoVivo } from './locks.js';
 import { esperarPadrao, type DepsPipeline } from './pipeline.js';
 import { recuperarInterrompidas } from './recovery.js';
+import { resolverRota } from './router.js';
 import { classificarERotear, continuarTarefa, UsoInvalido, validarOpcoesRun, type OpcoesRun } from './run.js';
 import {
   atualizarTarefa,
@@ -173,7 +174,13 @@ export class Scheduler {
         continue;
       }
 
-      const r = await ocuparPista(this.cfg, lane, t.id, { permitirWorktreeSuja: t.trabalhoIniciado === true });
+      // Tarefa parada por cota na pista de origem (cooldown) cujo fallback já pode rodar: despacha agora.
+      if (await this.fallbackPossivel(t)) {
+        this.disparar(t);
+        continue;
+      }
+
+      const r = await ocuparPista(this.cfg, lane, t.id, { permitirWorktreeSuja: t.trabalhoIniciado === true, agora: this.deps.agora ? this.deps.agora() : Date.now() });
       if (!r.ok) {
         await this.marcarEspera(t, r.motivo);
         continue;
@@ -181,6 +188,20 @@ export class Scheduler {
       this.disparar(t);
     }
     return pendentes;
+  }
+
+  /** Segura a pista de origem em cooldown, tem fallback de cota e a pista do fallback está livre e fora de cooldown. */
+  private async fallbackPossivel(t: Tarefa): Promise<boolean> {
+    const rota = t.route;
+    if (!rota || rota.fallbackUsed) return false;
+    const fb = resolverRota(this.cfg, rota.tier).fallback;
+    if (!fb || !fb.on.includes('quota')) return false;
+    const agora = this.deps.agora ? this.deps.agora() : Date.now();
+    const pistas = (await lerPistas(this.cfg)).lanes;
+    const propria = pistas[rota.lane];
+    if (!(propria.status === 'busy' && propria.taskId === t.id && cooldownAtivo(propria, agora))) return false;
+    const destino = pistas[fb.provider];
+    return destino.status === 'idle' && !cooldownAtivo(destino, agora);
   }
 
   private async locksLivres(t: Tarefa): Promise<boolean> {

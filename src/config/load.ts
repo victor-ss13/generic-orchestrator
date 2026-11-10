@@ -50,6 +50,9 @@ export interface ResolvedConfig {
   quota: DefaultsConfig['quota'];
   retries: DefaultsConfig['retries'];
   planSections: DefaultsConfig['planSections'];
+  errorPatterns: DefaultsConfig['errorPatterns'];
+  resetAtFormats: DefaultsConfig['resetAtFormats'];
+  messages: DefaultsConfig['messages'];
 }
 
 /** Sobrescreve campo a campo; valores `undefined` do workspace não apagam o default. */
@@ -139,6 +142,24 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
   const quota = mesclar(defaults.quota, ws.quota);
   const retries = mesclar(defaults.retries, ws.retries);
   const planSections = mesclar(defaults.planSections, ws.planSections);
+  // Padrões de erro: os do workspace são ACRESCENTADOS aos dos defaults (colar a mensagem real do agy basta).
+  const errorPatterns = {} as DefaultsConfig['errorPatterns'];
+  for (const prov of ['claude', 'antigravity'] as const) {
+    const base = defaults.errorPatterns[prov];
+    const extra = ws.errorPatterns?.[prov];
+    errorPatterns[prov] = {
+      quota: [...base.quota, ...(extra?.quota ?? [])],
+      'rate-limit': [...base['rate-limit'], ...(extra?.['rate-limit'] ?? [])],
+      overloaded: [...base.overloaded, ...(extra?.overloaded ?? [])],
+      auth: [...base.auth, ...(extra?.auth ?? [])],
+    };
+  }
+  // Formatos de horário de reset: os do workspace valem primeiro.
+  const resetAtFormats = [...(ws.resetAtFormats ?? []), ...defaults.resetAtFormats];
+  const messages = {
+    auth: mesclar(defaults.messages.auth, ws.messages?.auth),
+    cliMissing: mesclar(defaults.messages.cliMissing, ws.messages?.cliMissing),
+  };
 
   const issues = checkSemantics(ws, ladder);
   if (issues.length > 0) throw new ConfigError(issues, configPath);
@@ -178,6 +199,9 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     quota,
     retries,
     planSections,
+    errorPatterns,
+    resetAtFormats,
+    messages,
   };
 }
 

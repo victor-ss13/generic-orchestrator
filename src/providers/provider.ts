@@ -48,6 +48,8 @@ export interface RunError {
   kind: ErrorKind;
   message: string;
   resetAt?: string;
+  /** Texto bruto do erro (mensagem da CLI, truncada): dele o orquestrador extrai o horário de reset da cota. */
+  detalhe?: string;
 }
 
 export interface RunResult {

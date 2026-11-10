@@ -24,6 +24,7 @@ interface Contadores {
   leiturasCruas: number;
   leiturasInvalidas: number;
   lerLockInvalidos: number;
+  erros: string[];
 }
 
 function rodarWorker(stateDir: string, nome: string, iteracoes: number, id: number): Promise<Contadores> {
@@ -44,7 +45,8 @@ describe('lock: estresse com processos reais', () => {
   it('8 processos disputando: exclusão mútua preservada e nenhuma leitura vazia/parcial', async () => {
     const stateDir = join(dir, 'a');
     const resultados = await Promise.all(Array.from({ length: 8 }, (_, i) => rodarWorker(stateDir, 'migrations:app', 40, i)));
-    const soma = (k: keyof Contadores) => resultados.reduce((s, r) => s + r[k], 0);
+    const soma = (k: Exclude<keyof Contadores, 'erros'>) => resultados.reduce((s, r) => s + r[k], 0);
+    expect(resultados.flatMap((r) => r.erros)).toEqual([]); // nenhuma exceção em nenhum worker
     expect(soma('violacoesExclusao')).toBe(0);
     expect(soma('leiturasInvalidas')).toBe(0);
     expect(soma('lerLockInvalidos')).toBe(0);

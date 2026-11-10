@@ -35,9 +35,21 @@ if (process.env.ORCH_FAKE_SCRIPT) {
   aplicarEscritas(passo); // o agente pode ter escrito antes de falhar
   const erro = passo.passo.error;
   // 'quota' é PROVISÓRIO (pendência 5), igual ao cenário quota abaixo.
+  const txt = passo.passo.errorText;
+  if (erro === 'custom' || erro === 'rate-limit' || erro === 'overloaded') {
+    const padrao = { custom: 'erro personalizado', 'rate-limit': 'rate limit exceeded, too many requests', overloaded: 'UNAVAILABLE: the model is overloaded' };
+    emitir({ ...base, status: 'ERROR', response: '', error: txt ?? padrao[erro] }, 1, 'AGY_ERROR: {"short_error":"' + (txt ?? padrao[erro]) + '","retryable":true}');
+  }
+  if (erro === 'timeout') {
+    emitir(
+      { ...base, status: 'ERROR', response: '', error: 'print timeout after 3s with the turn still in progress; the response is partial', finished_reason: 'print_timeout' },
+      3,
+      'AGY_ERROR: {"short_error":"print timeout after 3s","status":"DEADLINE_EXCEEDED","retryable":false,"reason":"print_timeout"}',
+    );
+  }
   if (erro === 'quota') {
     emitir(
-      { ...base, status: 'ERROR', response: '', error: 'RESOURCE_EXHAUSTED: quota exceeded for this plan' },
+      { ...base, status: 'ERROR', response: '', error: txt ?? 'RESOURCE_EXHAUSTED: quota exceeded for this plan' },
       1,
       'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED: quota exceeded","status":"RESOURCE_EXHAUSTED","retryable":false}',
     );

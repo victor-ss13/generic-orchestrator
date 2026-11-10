@@ -87,16 +87,31 @@ export async function lerLock(stateDir: string, nome: string): Promise<Lock | un
  * com `link` (falha com EEXIST se já existir). Nenhum leitor vê o arquivo vazio ou pela metade.
  * Se o sistema de arquivos não suportar hard link, cai para `wx` (menos forte, mas a leitura é tolerante).
  */
+const TRANSITORIOS = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+/** Repete uma operação de arquivo em erros transitórios do Windows (antivírus/indexador/leitor com o arquivo aberto). */
+async function comRetentativa<T>(op: () => Promise<T>, tentativas = 8): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await op();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (!code || !TRANSITORIOS.has(code) || i >= tentativas) throw e;
+      await new Promise((r) => setTimeout(r, 5 * (i + 1)));
+    }
+  }
+}
+
 async function publicar(caminho: string, lock: Lock): Promise<'ok' | 'existe'> {
   const tmp = `${caminho}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   await writeFile(tmp, JSON.stringify(lock, null, 2) + '\n', 'utf8');
   try {
-    await link(tmp, caminho);
+    await comRetentativa(() => link(tmp, caminho));
     return 'ok';
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') return 'existe';
-    if (code !== 'EPERM' && code !== 'ENOSYS' && code !== 'ENOTSUP' && code !== 'EXDEV') throw e;
+    if (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES' && code !== 'ENOSYS' && code !== 'ENOTSUP' && code !== 'EXDEV') throw e;
     try {
       const h = await open(caminho, 'wx');
       await h.writeFile(JSON.stringify(lock, null, 2) + '\n', 'utf8');
@@ -141,14 +156,14 @@ export async function adquirirLock(
       // órfão: só remove se o arquivo ainda for o mesmo órfão (outro processo pode já ter assumido)
       const de_novo = await lerUmaVez(caminho);
       if (de_novo.estado === 'ok' && de_novo.lock.pid === atual.lock.pid && de_novo.lock.since === atual.lock.since) {
-        await unlink(caminho).catch(() => undefined);
+        await comRetentativa(() => unlink(caminho)).catch(() => undefined);
       }
       continue;
     }
     // ilegível mesmo depois das releituras: só é lixo se estiver parado há tempo; senão tratamos como ocupado
     dono = { nome, pid: 0, taskId: null, since: new Date().toISOString(), ttlMs: TTL_PADRAO_MS };
     if (Date.now() - atual.mtimeMs < IDADE_CORROMPIDO_MS) return { ok: false, dono };
-    await unlink(caminho).catch(() => undefined);
+    await comRetentativa(() => unlink(caminho)).catch(() => undefined);
   }
   if (!dono) throw new Error(`não foi possível adquirir o lock ${nome}`);
   return { ok: false, dono };
@@ -162,6 +177,6 @@ export async function liberarLock(stateDir: string, nome: string, pid: number = 
   const atual = await lerLock(stateDir, nome);
   if (!atual || atual.pid !== pid) return false;
   if (taskId !== undefined && atual.taskId !== taskId) return false;
-  await unlink(caminhoLock(stateDir, nome)).catch(() => undefined);
+  await comRetentativa(() => unlink(caminhoLock(stateDir, nome))).catch(() => undefined);
   return true;
 }

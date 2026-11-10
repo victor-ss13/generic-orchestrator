@@ -74,9 +74,13 @@ export function mensagemFinal(t: Tarefa, cfg: Pick<ResolvedConfig, 'stateDir'>):
   const linhas = [`Tarefa ${t.id}: ${t.status}${t.motivo ? ` (${t.motivo})` : ''}`];
   if (t.status === 'done' && t.dryRun) linhas.push(`Dry-run: nenhuma CLI foi chamada. Handoffs gravados em ${pasta}`);
   else if (t.status === 'done') linhas.push('Concluída: REVIEW STATUS: APPROVED e TEST STATUS: PASSED. As alterações estão na worktree da pista, para você revisar e commitar.');
-  if (t.status === 'waiting_lane') linhas.push('Estacionada: a pista não está disponível. Libere-a ou rode de novo com --wait; depois use "orchestra resume ' + t.id + '".');
+  if (t.status === 'waiting_lane') {
+    if (t.detalhe) linhas.push(t.detalhe);
+    linhas.push('Estacionada: a pista não está disponível (' + (t.motivo ?? 'ocupada') + '). Libere-a ou espere o cooldown; depois use "orchestra resume ' + t.id + '" (ou --wait).');
+  }
   if (t.status === 'waiting_lock') linhas.push('Estacionada: lock de recurso em uso. Rode "orchestra resume ' + t.id + '" quando for liberado (ou use --wait).');
   if (t.status === 'needs_user' || t.status === 'blocked' || t.status === 'failed') {
+    if (t.detalhe) linhas.push(t.detalhe);
     linhas.push(`Veja o motivo e os detalhes: orchestra logs ${t.id}`);
     if (t.motivo === 'scope_violation') {
       const patch = t.safetyPatches?.[t.safetyPatches.length - 1];

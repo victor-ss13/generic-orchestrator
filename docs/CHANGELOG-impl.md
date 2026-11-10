@@ -341,3 +341,40 @@ SIGTERM não é entregue como sinal no Windows (o processo é encerrado à forç
 - (10) Retenção do patch de segurança: M10.
 - **M7b pendente**, a executar no outro computador, em sessão nova (ver as respostas registradas acima: falta o texto exato da tarefa e o estado das worktrees; teto de 12 chamadas, sem Opus).
 - Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00`.
+
+## M9 — Robustez de cota e erros (concluído, só CLIs falsas e relógio injetável)
+
+Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real do GenialClin. O M7b continua pendente (outro computador, sessão nova).
+
+**Feito**
+- **Padrões de erro na config** (`errorPatterns.<provider>.{quota,rate-limit,overloaded,auth}`, regex sem diferenciar maiúsculas). Os provisórios estão em `config/defaults.json`; os do `orchestra.config.json` são **acrescentados** (não substituem). Regex inválida é recusada na validação, em PT-BR. **Para fechar a pendência 5** basta colar um trecho da mensagem real no workspace, por exemplo `"errorPatterns": { "antigravity": { "quota": ["trecho da mensagem real"] } }`, sem tocar em código. O texto bruto do erro agora acompanha a classificação (`RunError.detalhe`).
+- **Cooldown por cota/rate-limit** (`core/cota.ts`, `lanes.ts`): o fim vem do horário extraído da mensagem por `resetAtFormats` (configurável; o do workspace vale primeiro): ISO, "retry after N seconds", "in N minutes/hours", "resets 3pm", "resets at 15:30". Sem horário (ou horário implausível: passado ou > 14 dias), `quota.defaultCooldownMin`. Persistido em `lanes.json` (`cooldownUntil` + `cooldownMotivo`), expira sozinho; o scheduler volta a despachar sem reinício. `status`, `lane status` e `queue list` mostram "cooldown até <ISO> (restam 1 h 30 min; motivo)".
+- **Relógio injetável** (`DepsPipeline.agora`, `aleatorio`, `esperar`): cooldown, backoff e despacho não dependem do relógio real nos testes (a suíte do M9 não espera cooldown nem backoff de verdade).
+- **Retries**: overloaded com backoff exponencial e jitter (`retries.backoffBaseMs` 1000, `backoffMaxMs` 60000; atraso = base·2^(n-1) · [0,5; 1,0]); timeout 1 retry; bad-output como no M7a. **Teto global** `retries.maxAttemptsPerCall` (padrão 6) por chamada de papel ⇒ `blocked: max_attempts`. **Nunca tenta durante o cooldown**: o cooldown é checado antes de CADA tentativa, inclusive retentativas; a tarefa fica em `waiting_lane`.
+- **Quota**: a pista de origem entra em cooldown. Tier 4 ⇒ fallback para Claude Sonnet com o plano reaproveitado (`fallback_applied`, registrado no `summary.md`). Pista do Claude ocupada ⇒ `waiting_lane` (e, quando ela liberar, o scheduler/`resume` aplica o fallback sem esperar o cooldown do agy). Pista do Claude também em cooldown ⇒ `blocked: quota` com os dois horários e a previsão (a primeira pista que volta). Demais tiers ⇒ `blocked: quota` + cooldown.
+- **Rate-limit** (mudança de comportamento, de acordo com docs/01 §8): em vez de `blocked: rate_limit`, a pista entra em cooldown e a tarefa fica `waiting_lane` ("rate-limit: pista claude em cooldown até …"); as outras tarefas da pista esperam; retoma sozinha pelo scheduler ou por `resume` depois do cooldown.
+- **Auth e cli-missing**: `needs_user` com instruções em português (qual CLI, o que fazer, `orchestra resume <id>`), sem retry. Mensagens configuráveis em `messages.auth.<provider>` e `messages.cliMissing.<provider>` (placeholders `{id}`, `{bin}`, `{erro}`). A mensagem aparece na saída final do `run`/`resume` (novo campo `detalhe` na tarefa).
+- **Trabalho parcial da pista de origem**: nunca descartado nem movido (nenhum comando de escrita no git); teste confere que o arquivo parcial continua na worktree do Antigravity e que não foi para a do Claude.
+- Testes: de 323 para 365 (42 novos): `test/unit/m9-units.test.ts` (reset, backoff, config) e `test/integration/m9.test.ts` (17 cenários). Dois testes do M7a foram ajustados à regra nova (rate-limit ⇒ `waiting_lane`).
+
+**Critérios de aceite (todos com CLIs falsas e relógio injetável)**
+(a) fallback do tier 4 com plano reaproveitado, evento e summary · (b) quota em outro tier ⇒ blocked + cooldown (e resume só depois dele) · (c) cooldown expira e o MESMO scheduler despacha · (d) cooldown persiste após reinício do scheduler · (e) rate-limit no Claude: cooldown pelo "resets 3pm" e as tarefas esperam · (f) overloaded: backoff 750/1500/3000 ms (jitter 0,5) e depois blocked, 1+3 chamadas · (g) timeout: 1 retry e blocked · (h) auth e cli-missing: needs_user com instruções, 1 chamada, sem retry · (i) padrão de quota só na config reconhecido (sem ele: `failed: unknown_error`) · (j) duas pistas em cooldown ⇒ blocked com os dois horários e previsão · (k) status e lane status com horário e tempo restante.
+`typecheck`, `lint`, `build` e testes verdes (**suíte: ~115 s** em 26 arquivos, 365 testes; 3 execuções seguidas verdes); `npm audit`: 0 vulnerabilidades. Nada escrito dentro de repositório gerenciado.
+
+**Decisões e limites**
+- "3 tentativas" do overloaded foi lido como 3 **retentativas** (`retries.overloaded: 3` ⇒ 4 chamadas no total), como no M7a e no docs/01 §8.
+- O agy deixou de classificar "rate limit" como cota: agora é `rate-limit` (cooldown + espera). A cota do agy depende do padrão `quota` (provisório até a mensagem real).
+- A classificação (Flash) que falha por cota ainda cai no tier padrão **sem** colocar a pista em cooldown (o classificador não expõe o tipo de erro). Anotado para o M10.
+- `run --wait` não espera o cooldown dentro do processo quando ele surge no meio da tarefa: a tarefa fica estacionada (`waiting_lane`); use o scheduler ou `resume --wait`.
+- Horários "resets 3pm" são interpretados no fuso local da máquina; se a mensagem real do agy usar outro fuso/formato, acrescente um formato em `resetAtFormats`.
+- O cooldown é por pista (ferramenta), não por modelo.
+- Endurecimento do lock descoberto numa falha intermitente do teste de estresse sob carga: `link`/`unlink` do lock são retentados em `EPERM/EBUSY/EACCES` (Windows) antes de cair no `wx` não atômico, e o worker do estresse agora reporta exceções (o teste exige zero).
+
+**Pendências (estado)**
+- (5) Cota real do `agy`: **continua aberta, mas agora resolvível só pela config** (`errorPatterns.antigravity.quota` e, se houver horário, `resetAtFormats`). Falta a mensagem real.
+- (9) Override do minimatch: rever quando o `@typescript-eslint` atualizar.
+- Plano B do prompt do agy por arquivo: obrigatório só em ambiente com shim `.cmd`.
+- (10) Retenção do patch de segurança: M10.
+- **(11) Separar testes lentos do ciclo rápido (M10)**: a suíte leva ~2 min (processos node das CLIs falsas); propor um conjunto rápido (unitários) e um completo (integração), por exemplo por pasta ou tag.
+- **M7b pendente no outro computador**, em sessão nova (falta o texto exato da tarefa e o estado das worktrees; teto de 12 chamadas, sem Opus).
+- Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00`.

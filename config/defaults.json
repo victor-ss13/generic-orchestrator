@@ -76,7 +76,10 @@
   "retries": {
     "overloaded": 3,
     "timeout": 1,
-    "badOutput": 1
+    "badOutput": 1,
+    "backoffBaseMs": 1000,
+    "backoffMaxMs": 60000,
+    "maxAttemptsPerCall": 6
   },
   "planSections": {
     "alterar": 3,
@@ -85,5 +88,85 @@
     "criteriosAceite": 8,
     "estrategiaTestes": 9,
     "foraDeEscopo": 10
+  },
+  "errorPatterns": {
+    "claude": {
+      "quota": [],
+      "rate-limit": [
+        "hit your limit",
+        "usage limit",
+        "rate limit",
+        "5-hour limit",
+        "limit reached"
+      ],
+      "overloaded": [
+        "overloaded"
+      ],
+      "auth": [
+        "not logged in",
+        "please run /login",
+        "invalid api key",
+        "authentication"
+      ]
+    },
+    "antigravity": {
+      "quota": [
+        "RESOURCE_EXHAUSTED",
+        "quota",
+        "usage limit",
+        "limit exceeded"
+      ],
+      "rate-limit": [
+        "rate limit",
+        "too many requests",
+        "\\b429\\b"
+      ],
+      "overloaded": [
+        "overloaded",
+        "UNAVAILABLE"
+      ],
+      "auth": [
+        "UNAUTHENTICATED",
+        "not logged in",
+        "login",
+        "credential"
+      ]
+    }
+  },
+  "resetAtFormats": [
+    {
+      "pattern": "(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2}))",
+      "kind": "iso"
+    },
+    {
+      "pattern": "(?:retry|try again) (?:after|in) (\\d+)\\s*(?:s|sec|secs|seconds)\\b",
+      "kind": "segundos"
+    },
+    {
+      "pattern": "(?:retry|try again|resets?) (?:after|in) (\\d+)\\s*(?:m|min|mins|minutes)\\b",
+      "kind": "minutos"
+    },
+    {
+      "pattern": "(?:retry|try again|resets?) (?:after|in) (\\d+)\\s*(?:h|hr|hrs|hours?)\\b",
+      "kind": "horas"
+    },
+    {
+      "pattern": "resets?\\s*(?:at\\s*)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)\\b",
+      "kind": "hora12"
+    },
+    {
+      "pattern": "resets?\\s*(?:at\\s*)?(\\d{1,2}):(\\d{2})\\b",
+      "kind": "hora24"
+    }
+  ],
+  "messages": {
+    "auth": {
+      "claude": "O Claude Code não está autenticado. Abra um terminal, rode \"claude\" e conclua o login (/login); depois retome com \"orchestra resume {id}\". Nenhuma nova tentativa automática foi feita.",
+      "antigravity": "O Antigravity (agy) não está autenticado. Abra um terminal, rode \"agy\" e faça o login; depois retome com \"orchestra resume {id}\". Nenhuma nova tentativa automática foi feita."
+    },
+    "cliMissing": {
+      "claude": "A CLI do Claude Code não foi encontrada ({bin}). Instale o Claude Code ou ajuste \"bins.claude\" no orchestra.config.json (rode \"orchestra doctor\" para conferir); depois \"orchestra resume {id}\". Detalhe: {erro}",
+      "antigravity": "A CLI do Antigravity (agy) não foi encontrada ({bin}). Instale o agy ou ajuste \"bins.agy\" no orchestra.config.json (rode \"orchestra doctor\" para conferir); depois \"orchestra resume {id}\". Detalhe: {erro}"
+    }
   }
 }

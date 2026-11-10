@@ -694,15 +694,16 @@ async function retomarTarefaStatus(id: string) {
 }
 
 describe('erros de CLI', () => {
-  it('auth → needs_user auth; rate-limit → blocked rate_limit; saída malformada → retentativa e depois needs_user', async () => {
+  it('auth → needs_user auth; rate-limit → waiting_lane (cooldown); saída malformada → retentativa e depois needs_user', async () => {
     await amb.roteiro({ planner: [{ error: 'auth' }] });
     expect((await rodar('x', { tier: 2 })).motivo).toBe('auth');
 
     await amb.reset();
     await amb.roteiro({ planner: [{ error: 'rate-limit' }] });
     const rl = await rodar('x', { tier: 2 });
-    expect(rl.status).toBe('blocked');
-    expect(rl.motivo).toBe('rate_limit');
+    // M9: rate-limit é temporário: a pista entra em cooldown e a tarefa espera, em vez de bloquear
+    expect(rl.status).toBe('waiting_lane');
+    expect(rl.motivo).toMatch(/^rate-limit: pista claude em cooldown até/);
 
     await amb.reset();
     await amb.roteiro({ planner: [{ error: 'malformado' }] });

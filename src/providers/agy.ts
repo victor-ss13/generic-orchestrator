@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { casaAlgum, compilarPadroes, PADROES_PROVISORIOS, type PadroesErro } from './padroes.js';
 import { runProcess } from './process.js';
 import {
   ProviderInputError,
@@ -111,16 +112,21 @@ export function parseAgyErrorLinha(stderr: string): AgyErrorLinha | undefined {
   }
 }
 
+const PADROES_AGY_PADRAO: PadroesErro = compilarPadroes(PADROES_PROVISORIOS.antigravity);
+
 /**
- * Classificação de erro do agy. A detecção de COTA é PROVISÓRIA: a mensagem real de cota
- * ainda não foi observada (pendência 5, TODO(quota-real), critério do M9).
+ * Classificação de erro do agy. A detecção de COTA vem da config (M9, `errorPatterns.antigravity.quota`):
+ * a mensagem real ainda não foi observada (pendência 5, TODO(quota-real)); quando for, basta colá-la na config.
  */
-export function classificarErroAgy(input: {
-  timedOut: boolean;
-  exitCode: number | null;
-  json: AgyJson | undefined;
-  stderr: string;
-}): { kind: ErrorKind; message: string } | undefined {
+export function classificarErroAgy(
+  input: {
+    timedOut: boolean;
+    exitCode: number | null;
+    json: AgyJson | undefined;
+    stderr: string;
+  },
+  padroes: PadroesErro = PADROES_AGY_PADRAO,
+): { kind: ErrorKind; message: string; detalhe?: string } | undefined {
   const linha = parseAgyErrorLinha(input.stderr);
   if (input.timedOut) return { kind: 'timeout', message: 'tempo limite excedido' };
   if (input.json?.finished_reason === 'print_timeout' || linha?.status === 'DEADLINE_EXCEEDED') {
@@ -130,12 +136,12 @@ export function classificarErroAgy(input: {
   if (sucesso) return undefined;
 
   const texto = [input.json?.response ?? '', input.json?.error ?? '', linha?.short_error ?? '', input.stderr].join('\n');
-  if (/RESOURCE_EXHAUSTED|quota|usage limit|rate limit|limit exceeded/i.test(texto)) {
-    // TODO(quota-real): padrão provisório; ajustar com a mensagem real (M9).
-    return { kind: 'quota', message: 'cota do Antigravity esgotada (detecção provisória)' };
-  }
-  if (linha?.status === 'UNAUTHENTICATED' || /unauthenticated|not logged in|login|credential/i.test(texto)) {
-    return { kind: 'auth', message: 'não autenticado no Antigravity (rode `agy` e faça login)' };
+  const detalhe = texto.trim().slice(0, 500);
+  if (casaAlgum(padroes.quota, texto)) return { kind: 'quota', message: 'cota do Antigravity esgotada', detalhe };
+  if (casaAlgum(padroes['rate-limit'], texto)) return { kind: 'rate-limit', message: 'limite de requisições do Antigravity', detalhe };
+  if (casaAlgum(padroes.overloaded, texto)) return { kind: 'overloaded', message: 'modelo sobrecarregado', detalhe };
+  if (linha?.status === 'UNAUTHENTICATED' || casaAlgum(padroes.auth, texto)) {
+    return { kind: 'auth', message: 'não autenticado no Antigravity (rode `agy` e faça login)', detalhe };
   }
   if (input.json === undefined) return { kind: 'bad-output', message: 'saída não é o JSON esperado' };
   return { kind: 'unknown', message: (input.json.error || linha?.short_error || 'erro desconhecido').slice(0, 300) };
@@ -145,7 +151,7 @@ export function classificarErroAgy(input: {
  * `prefixo` são argumentos fixos antes dos da CLI (usado só nos testes, para rodar `node <fake>`
  * sem passar pelo shim .cmd). Em produção fica vazio: o bin vem da config.
  */
-export function criarProviderAgy(bin: string, prefixo: string[] = []): Provider {
+export function criarProviderAgy(bin: string, prefixo: string[] = [], padroes: PadroesErro = PADROES_AGY_PADRAO): Provider {
   return {
     id: 'antigravity',
     async run(req: RunRequest): Promise<RunResult> {
@@ -186,12 +192,15 @@ export function criarProviderAgy(bin: string, prefixo: string[] = []): Provider 
       }
 
       const json = parseAgyJson(p.stdout);
-      let erro = classificarErroAgy({
-        timedOut: p.timedOut,
-        exitCode: p.exitCode,
-        json,
-        stderr: p.stderr,
-      });
+      let erro = classificarErroAgy(
+        {
+          timedOut: p.timedOut,
+          exitCode: p.exitCode,
+          json,
+          stderr: p.stderr,
+        },
+        padroes,
+      );
       if (!erro && req.jsonSchema && json?.structured_output === undefined) {
         erro = { kind: 'bad-output', message: 'resposta sem structured_output' };
       }

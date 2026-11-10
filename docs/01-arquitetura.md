@@ -206,14 +206,18 @@ Camadas de reforço, da mais forte para a mais fraca:
 
 ## 8. Cota e erros
 
+> Implementado no M9 (`core/cota.ts`, `core/pipeline.ts`, `providers/padroes.ts`). Os padrões de erro e os formatos de horário de reset são **configuráveis** (`errorPatterns`, `resetAtFormats`, `messages` em `config/defaults.json`; o workspace acrescenta). Relógio e jitter são injetáveis nos testes.
+
 | ErrorKind | Tratamento |
 |-----------|-----------|
-| `quota` (Antigravity) | Pista antigravity entra em `cooldown` até `resetAt` (se parseável) ou `quota.defaultCooldownMin`. Tier 4: reenfileirar na pista claude com Claude Code Sonnet 5.5 se livre (fallback). Outros tiers: tarefa `blocked: quota` (sem fallback automático). |
-| `rate-limit` (Claude Pro, janela de uso) | Cooldown da pista claude; tarefas esperam; aviso no `status`. |
-| `overloaded` | Retry com backoff exponencial (3 tentativas); para Claude pode usar `--fallback-model` conforme config. |
-| `auth` | `needs_user: auth` (instruir `claude`/`agy` login). |
-| `timeout` | Mata a árvore de processos; 1 retry; depois `blocked: timeout`. |
-| `bad-output` | Reprompt curto pedindo apenas a linha de status/formato; 1 retry; depois `needs_user`. |
+| `quota` | A pista da ferramenta entra em **cooldown** até o horário extraído da mensagem (ou `quota.defaultCooldownMin`), gravado em `lanes.json`. Tier 4: fallback para o Claude Sonnet (plano reaproveitado; pista do Claude ocupada ⇒ `waiting_lane`; as duas em cooldown ⇒ `blocked: quota` com os horários e a previsão). Outros tiers: `blocked: quota` (sem fallback automático). |
+| `rate-limit` | Cooldown da pista; a tarefa fica `waiting_lane` (estacionada) e retoma pelo scheduler/`resume` depois do cooldown; as outras tarefas da pista esperam; o `status` mostra horário e tempo restante. |
+| `overloaded` | Retry com backoff exponencial e jitter (`retries.overloaded` = 3 retentativas); depois `blocked: overloaded`. |
+| `auth` / `cli-missing` | `needs_user` com instruções em português (`messages.*`), sem retry. |
+| `timeout` | Mata a árvore de processos; `retries.timeout` = 1 retentativa; depois `blocked: timeout`. |
+| `bad-output` | Reprompt curto (`retries.badOutput`); depois `needs_user`. |
+
+Regras gerais: nunca se tenta uma chamada durante o cooldown da pista (vale também para retentativas); há um teto global de tentativas por chamada (`retries.maxAttemptsPerCall` ⇒ `blocked: max_attempts`).
 
 **Fallback de cota no meio da tarefa (tier 4)**: o plano (`plan.md`) é reaproveitado; o trabalho parcial na worktree antigravity **não** é
 carregado por padrão (fica intocado para o usuário). Reinicia no Developer na pista claude. Opcional (M10): `--carry-patch`, em que o *orquestrador*

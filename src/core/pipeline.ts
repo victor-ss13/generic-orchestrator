@@ -6,7 +6,8 @@ import type { Provider, RunResult } from '../providers/provider.js';
 import { ferramentasNegadasDoPapel } from '../providers/hardening.js';
 import { gravarHandoff, HandoffGrandeDemais, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirLock, liberarLock } from './locks.js';
-import { lerPistas, liberarPista, ocuparPista } from './lanes.js';
+import { calcularBackoffMs, calcularCooldown, formatarDuracao, preencherMensagem } from './cota.js';
+import { cooldownAtivo, definirCooldown, lerPistas, liberarPista, ocuparPista } from './lanes.js';
 import {
   cortarPlano,
   extrairPlano,
@@ -53,8 +54,12 @@ export interface DepsPipeline {
   esperar?: (ms: number) => Promise<void>;
   /** Intervalo de checagem de pista/lock em `--wait`. */
   intervaloEsperaMs?: number;
-  /** Backoff entre tentativas de erro transitório (overloaded). */
+  /** Substitui o backoff configurado (testes). Sem isso: exponencial com jitter (retries.backoffBaseMs/backoffMaxMs). */
   backoffMs?: (tentativa: number) => number;
+  /** Relógio injetável (ms desde a época). Padrão: Date.now. Cooldown e backoff nunca dependem do relógio real nos testes. */
+  agora?: () => number;
+  /** Fonte do jitter, em [0, 1). Padrão: Math.random. */
+  aleatorio?: () => number;
 }
 
 export interface Desfecho {
@@ -137,6 +142,22 @@ class Pipeline {
 
   esperar(ms: number): Promise<void> {
     return this.deps.esperar ? this.deps.esperar(ms) : esperarPadrao(ms, this.deps.signal);
+  }
+
+  /** Instante atual segundo o relógio injetável. */
+  agoraMs(): number {
+    return this.deps.agora ? this.deps.agora() : Date.now();
+  }
+
+  /**
+   * Põe a pista em cooldown por cota/rate-limit: usa o horário de reset da mensagem (formatos configuráveis)
+   * ou `quota.defaultCooldownMin`. Persistido em lanes.json (sobrevive a reinício).
+   */
+  async entrarEmCooldown(lane: ProviderId, tipo: 'quota' | 'rate-limit', detalhe: string | undefined): Promise<Date> {
+    const cd = calcularCooldown(detalhe, this.cfg, new Date(this.agoraMs()));
+    await definirCooldown(this.cfg, lane, cd.ate, `${tipo}: ${cd.origem === 'resetAt' ? 'horário de reset da mensagem' : `padrão de ${this.cfg.quota.defaultCooldownMin} min`}`);
+    await this.evento('cooldown_started', { lane, tipo, ate: cd.ate.toISOString(), origem: cd.origem });
+    return cd.ate;
   }
 
   get interrompido(): boolean {
@@ -271,6 +292,24 @@ class Pipeline {
     for (;;) {
       if (this.interrompido) return { tipo: 'interrompido' };
 
+      // Nunca tentar durante o cooldown da pista (vale também para retentativas): a tarefa fica estacionada.
+      const estadoPista = (await lerPistas(this.cfg)).lanes[rota.lane];
+      const cd = cooldownAtivo(estadoPista, this.agoraMs());
+      if (cd) {
+        const porque = estadoPista.cooldownMotivo ? ` (${estadoPista.cooldownMotivo})` : '';
+        return {
+          tipo: 'fim',
+          desfecho: { status: 'waiting_lane', motivo: `pista ${rota.lane} em cooldown até ${cd.toISOString()}${porque}` },
+        };
+      }
+      // Teto global de tentativas por chamada (1 + retentativas de qualquer tipo): sem laço infinito.
+      if (tentativa >= this.cfg.retries.maxAttemptsPerCall) {
+        return {
+          tipo: 'fim',
+          desfecho: { status: 'blocked', motivo: 'max_attempts', detalhe: `${tentativa} tentativas na chamada do ${papel} (teto retries.maxAttemptsPerCall)` },
+        };
+      }
+
       // Patch de segurança ANTES de cada chamada de papel somente leitura (o modo plan do agy não impede escrita).
       if (SOMENTE_LEITURA.has(papel)) {
         t = await this.ler();
@@ -349,7 +388,16 @@ class Pipeline {
       if (kind === 'overloaded' && retentativas.overloaded < this.cfg.retries.overloaded) {
         retentativas.overloaded++;
         await this.evento('retry', { role: papel, iter, motivo: 'overloaded', n: retentativas.overloaded });
-        await this.esperar(this.deps.backoffMs ? this.deps.backoffMs(retentativas.overloaded) : 1000 * 2 ** retentativas.overloaded);
+        const espera = this.deps.backoffMs
+          ? this.deps.backoffMs(retentativas.overloaded)
+          : calcularBackoffMs(
+              retentativas.overloaded,
+              this.cfg.retries.backoffBaseMs,
+              this.cfg.retries.backoffMaxMs,
+              this.deps.aleatorio ? this.deps.aleatorio() : Math.random(),
+            );
+        await this.evento('backoff', { role: papel, iter, n: retentativas.overloaded, esperaMs: espera });
+        await this.esperar(espera);
         continue;
       }
       if (kind === 'timeout' && retentativas.timeout < this.cfg.retries.timeout) {
@@ -439,20 +487,52 @@ class Pipeline {
     const msg = erro?.message ?? 'erro desconhecido';
     switch (kind) {
       case 'quota': {
-        const r = await this.aplicarFallback(msg);
+        const t = await this.ler();
+        const lane = t.route!.lane;
+        const ate = await this.entrarEmCooldown(lane, 'quota', erro?.detalhe ?? msg);
+        const r = await this.aplicarFallback(msg, ate);
         if (r) return r;
-        return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'quota', detalhe: msg } };
+        return {
+          tipo: 'fim',
+          desfecho: {
+            status: 'blocked',
+            motivo: 'quota',
+            detalhe: `${msg}. A pista ${lane} ficou em cooldown até ${ate.toISOString()} (${formatarDuracao(ate.getTime() - this.agoraMs())}); ` +
+              `este tier não tem fallback automático. Depois disso: orchestra resume ${this.taskId}.`,
+          },
+        };
       }
-      case 'rate-limit':
-        return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'rate_limit', detalhe: msg } };
+      case 'rate-limit': {
+        // Limite temporário: a pista entra em cooldown e a tarefa espera (estacionada) até ele expirar.
+        const t = await this.ler();
+        const lane = t.route!.lane;
+        const ate = await this.entrarEmCooldown(lane, 'rate-limit', erro?.detalhe ?? msg);
+        return {
+          tipo: 'fim',
+          desfecho: {
+            status: 'waiting_lane',
+            motivo: `rate-limit: pista ${lane} em cooldown até ${ate.toISOString()}`,
+            detalhe: `${msg}. A tarefa retoma sozinha (scheduler) ou com "orchestra resume ${this.taskId}" depois do cooldown.`,
+          },
+        };
+      }
       case 'overloaded':
         return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'overloaded', detalhe: msg } };
       case 'timeout':
         return { tipo: 'fim', desfecho: { status: 'blocked', motivo: 'timeout', detalhe: msg } };
-      case 'auth':
-        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'auth', detalhe: msg } };
-      case 'cli-missing':
-        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'cli_missing', detalhe: msg } };
+      case 'auth': {
+        // Sem retry automático: instruções em português (mensagem configurável em `messages.auth`).
+        const t = await this.ler();
+        const modelo = this.cfg.messages.auth[t.route!.provider];
+        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'auth', detalhe: preencherMensagem(modelo, { id: this.taskId, erro: msg }) } };
+      }
+      case 'cli-missing': {
+        const t = await this.ler();
+        const prov = t.route!.provider;
+        const bin = prov === 'claude' ? this.cfg.bins.claude : this.cfg.bins.agy;
+        const modelo = this.cfg.messages.cliMissing[prov];
+        return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'cli_missing', detalhe: preencherMensagem(modelo, { id: this.taskId, bin, erro: msg }) } };
+      }
       case 'bad-output':
         return { tipo: 'fim', desfecho: { status: 'needs_user', motivo: 'bad_output', detalhe: msg } };
       case 'bad-input':
@@ -470,13 +550,32 @@ class Pipeline {
    * Devolve `retry` (repetir a etapa com a nova rota) ou um desfecho (pista do Claude indisponível), ou undefined
    * se não há fallback aplicável.
    */
-  async aplicarFallback(motivo: string): Promise<PassoFormato<never> | undefined> {
+  async aplicarFallback(motivo: string, cooldownOrigem?: Date): Promise<PassoFormato<never> | undefined> {
     const t = await this.ler();
     const atual = t.route!;
     if (atual.fallbackUsed) return undefined;
     const primaria = resolverRota(this.cfg, atual.tier);
     const rf = rotaDeFallback(primaria);
     if (!rf || !primaria.fallback?.on.includes('quota')) return undefined;
+
+    // As duas pistas em cooldown: nada a fazer agora. Mensagem clara com a previsão (a primeira que voltar).
+    const estadoFallback = (await lerPistas(this.cfg)).lanes[rf.lane];
+    const cdFallback = cooldownAtivo(estadoFallback, this.agoraMs());
+    if (cdFallback) {
+      const previsao = cooldownOrigem && cooldownOrigem.getTime() < cdFallback.getTime() ? cooldownOrigem : cdFallback;
+      return {
+        tipo: 'fim',
+        desfecho: {
+          status: 'blocked',
+          motivo: 'quota',
+          detalhe:
+            `Cota da pista ${atual.lane} esgotada (${motivo}) e a pista ${rf.lane} também está em cooldown` +
+            `${estadoFallback.cooldownMotivo ? ` (${estadoFallback.cooldownMotivo})` : ''}. ` +
+            `Cooldowns: ${atual.lane} até ${cooldownOrigem?.toISOString() ?? '?'}, ${rf.lane} até ${cdFallback.toISOString()}. ` +
+            `Previsão para tentar de novo: ${previsao.toISOString()} (em ${formatarDuracao(previsao.getTime() - this.agoraMs())}); depois: orchestra resume ${this.taskId}.`,
+        },
+      };
+    }
 
     const pista = await this.adquirirPista(rf.lane, `fallback de cota aguarda a pista ${rf.lane}`, false);
     if (pista) return { tipo: 'fim', desfecho: pista };
@@ -512,10 +611,23 @@ class Pipeline {
     for (;;) {
       const t = await this.ler();
       const estado = (await lerPistas(this.cfg)).lanes[lane];
-      if (estado.status === 'busy' && estado.taskId === this.taskId) return undefined;
-      const r = await ocuparPista(this.cfg, lane, this.taskId, { permitirWorktreeSuja: permitirSuja ?? t.trabalhoIniciado === true });
+      const propria = estado.status === 'busy' && estado.taskId === this.taskId;
+
+      // Tarefa que já segura uma pista em cooldown por COTA e tem fallback (tier 4): em vez de esperar o cooldown
+      // inteiro, tenta o fallback para a pista do Claude (plano reaproveitado). Se o Claude também não puder, espera/bloqueia.
+      const cdPropria = propria ? cooldownAtivo(estado, this.agoraMs()) : undefined;
+      if (cdPropria && t.route && !t.route.fallbackUsed && lane === t.route.lane) {
+        const fb = await this.aplicarFallback('pista em cooldown por cota', cdPropria);
+        if (fb?.tipo === 'repetir') return undefined; // rota e pista já são as do fallback
+        if (fb?.tipo === 'fim') return fb.desfecho;
+      }
+
+      const r = await ocuparPista(this.cfg, lane, this.taskId, {
+        permitirWorktreeSuja: permitirSuja ?? t.trabalhoIniciado === true,
+        agora: this.agoraMs(),
+      });
       if (r.ok) {
-        await this.persistir({ lane }, { event: 'lane_acquired', lane });
+        if (!propria) await this.persistir({ lane }, { event: 'lane_acquired', lane });
         return undefined;
       }
       const motivo = contexto ? `${contexto}: ${r.motivo}` : r.motivo;
@@ -806,7 +918,7 @@ class Pipeline {
   async encerrar(d: Desfecho): Promise<Tarefa> {
     const estacionada = d.status === 'waiting_lane' || d.status === 'waiting_lock';
     await this.persistir(
-      { status: d.status, motivo: d.motivo, pid: null },
+      { status: d.status, motivo: d.motivo, pid: null, detalhe: d.detalhe ?? null },
       { event: 'task_finished', status: d.status, motivo: d.motivo, ...(d.detalhe ? { detalhe: d.detalhe } : {}) },
     );
     if (!estacionada) {

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gerarSettingsHardening } from './hardening.js';
+import { casaAlgum, compilarPadroes, PADROES_PROVISORIOS, type PadroesErro } from './padroes.js';
 import { runProcess } from './process.js';
 import {
   ProviderInputError,
@@ -92,32 +93,40 @@ export function parseClaudeJson(stdout: string): ClaudeJson | undefined {
   }
 }
 
-/** Classificação de erro do Claude a partir de exit code, JSON e texto (fixtures do M0). */
-export function classificarErroClaude(input: {
-  timedOut: boolean;
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-  json: ClaudeJson | undefined;
-}): { kind: ErrorKind; message: string } | undefined {
+const PADROES_CLAUDE_PADRAO: PadroesErro = compilarPadroes(PADROES_PROVISORIOS.claude);
+
+/**
+ * Classificação de erro do Claude a partir de exit code, JSON e texto (fixtures do M0).
+ * Os padrões de auth/quota/rate-limit/overloaded vêm da config (M9); sem eles, os provisórios.
+ */
+export function classificarErroClaude(
+  input: {
+    timedOut: boolean;
+    exitCode: number | null;
+    stdout: string;
+    stderr: string;
+    json: ClaudeJson | undefined;
+  },
+  padroes: PadroesErro = PADROES_CLAUDE_PADRAO,
+): { kind: ErrorKind; message: string; detalhe?: string } | undefined {
   if (input.timedOut) return { kind: 'timeout', message: 'tempo limite excedido' };
   const sucesso = input.exitCode === 0 && input.json !== undefined && !input.json.is_error;
   if (sucesso) return undefined;
   const texto = [input.json?.result ?? '', input.stderr, input.stdout].join('\n');
-  if (/not logged in|please run \/login|invalid api key|authentication/i.test(texto)) {
-    return { kind: 'auth', message: 'não autenticado no Claude Code (rode `claude` e faça login)' };
+  const detalhe = texto.trim().slice(0, 500);
+  if (casaAlgum(padroes.auth, texto)) {
+    return { kind: 'auth', message: 'não autenticado no Claude Code (rode `claude` e faça login)', detalhe };
   }
-  if (/hit your limit|usage limit|rate limit|5-hour limit|limit reached/i.test(texto)) {
-    return { kind: 'rate-limit', message: 'limite de uso do plano atingido' };
-  }
-  if (/overloaded/i.test(texto)) return { kind: 'overloaded', message: 'modelo sobrecarregado' };
+  if (casaAlgum(padroes.quota, texto)) return { kind: 'quota', message: 'cota do Claude esgotada', detalhe };
+  if (casaAlgum(padroes['rate-limit'], texto)) return { kind: 'rate-limit', message: 'limite de uso do plano atingido', detalhe };
+  if (casaAlgum(padroes.overloaded, texto)) return { kind: 'overloaded', message: 'modelo sobrecarregado', detalhe };
   if (input.json === undefined) return { kind: 'bad-output', message: 'saída não é o JSON esperado' };
   if (input.json.is_error) return { kind: 'unknown', message: (input.json.result ?? 'erro desconhecido').slice(0, 300) };
   return { kind: 'unknown', message: `saída inesperada (exit ${input.exitCode})` };
 }
 
 /** `prefixo`: ver criarProviderAgy (só testes). */
-export function criarProviderClaude(bin: string, prefixo: string[] = []): Provider {
+export function criarProviderClaude(bin: string, prefixo: string[] = [], padroes: PadroesErro = PADROES_CLAUDE_PADRAO): Provider {
   return {
     id: 'claude',
     async run(req: RunRequest): Promise<RunResult> {
@@ -159,13 +168,16 @@ export function criarProviderClaude(bin: string, prefixo: string[] = []): Provid
       }
 
       const json = parseClaudeJson(p.stdout);
-      let erro = classificarErroClaude({
-        timedOut: p.timedOut,
-        exitCode: p.exitCode,
-        stdout: p.stdout,
-        stderr: p.stderr,
-        json,
-      });
+      let erro = classificarErroClaude(
+        {
+          timedOut: p.timedOut,
+          exitCode: p.exitCode,
+          stdout: p.stdout,
+          stderr: p.stderr,
+          json,
+        },
+        padroes,
+      );
       if (!erro && req.jsonSchema && json?.structured_output === undefined) {
         erro = { kind: 'bad-output', message: 'resposta sem structured_output' };
       }

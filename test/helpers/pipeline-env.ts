@@ -7,6 +7,7 @@ import { loadDefaults, resolveConfig, type ResolvedConfig } from '../../src/conf
 import type { ProviderId } from '../../src/config/schema.js';
 import { criarProviderAgy } from '../../src/providers/agy.js';
 import { criarProviderClaude } from '../../src/providers/claude.js';
+import { compilarPadroes } from '../../src/providers/padroes.js';
 import type { Provider } from '../../src/providers/provider.js';
 import { baseWorkspace } from './config.js';
 
@@ -15,10 +16,11 @@ export const FAKE_CLAUDE = join(FAKE_DIR, 'fake-claude.mjs');
 export const FAKE_AGY = join(FAKE_DIR, 'fake-agy.mjs');
 
 /** Providers reais apontando para as CLIs falsas (`node fake-*.mjs`, sem shim .cmd: prompts multilinha). */
-export function providersFalsos(): Record<ProviderId, Provider> {
+export function providersFalsos(cfg?: Pick<ResolvedConfig, 'errorPatterns'>): Record<ProviderId, Provider> {
+  // Com `cfg`, os padrões de erro vêm da config (M9); sem ele, os provisórios do código.
   return {
-    claude: criarProviderClaude(process.execPath, [FAKE_CLAUDE]),
-    antigravity: criarProviderAgy(process.execPath, [FAKE_AGY]),
+    claude: criarProviderClaude(process.execPath, [FAKE_CLAUDE], cfg ? compilarPadroes(cfg.errorPatterns.claude) : undefined),
+    antigravity: criarProviderAgy(process.execPath, [FAKE_AGY], cfg ? compilarPadroes(cfg.errorPatterns.antigravity) : undefined),
   };
 }
 
@@ -84,7 +86,9 @@ export interface PassoRoteiro {
   text?: string;
   structured?: unknown;
   writes?: Array<{ path: string; content: string }>;
-  error?: 'quota' | 'rate-limit' | 'auth' | 'overloaded' | 'malformado' | 'exit';
+  error?: 'quota' | 'rate-limit' | 'auth' | 'overloaded' | 'malformado' | 'exit' | 'timeout' | 'custom';
+  /** Texto do erro (substitui a mensagem padrão do cenário). */
+  errorText?: string;
   delayMs?: number;
   costUsd?: number;
 }
@@ -153,7 +157,7 @@ export async function criarAmbiente(ajustar?: (ws: Record<string, unknown>) => v
     cfg,
     wt: (repo, lane) => join(raiz, `${repo}-${lane}`),
     shared: (repo) => join(raiz, repo),
-    providers: providersFalsos(),
+    providers: providersFalsos(cfg),
     async roteiro(r) {
       await rm(join(raiz, '.roteiro'), { recursive: true, force: true });
       await mkdir(join(raiz, '.roteiro'), { recursive: true });

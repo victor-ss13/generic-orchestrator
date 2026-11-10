@@ -128,6 +128,19 @@ Para o Claude, `maxEffort: null` nesta fase: o `--effort` do `claude` (low…max
 
 **Revisão do M0 e o formato antigo:** o tier 4 deixou de usar `fallback` com `model: "sonnet"`; o fallback também usa ID completo.
 
+### 2.2 Erros, cooldown e mensagens (M9)
+
+```jsonc
+"retries": { "overloaded": 3, "timeout": 1, "badOutput": 1, "backoffBaseMs": 1000, "backoffMaxMs": 60000, "maxAttemptsPerCall": 6 },
+"errorPatterns": {                       // regex (sem diferenciar maiúsculas) por provider e tipo; o workspace ACRESCENTA
+  "claude":      { "quota": [], "rate-limit": ["hit your limit", "..."], "overloaded": ["overloaded"], "auth": ["not logged in", "..."] },
+  "antigravity": { "quota": ["RESOURCE_EXHAUSTED", "quota", "..."], "rate-limit": ["..."], "overloaded": ["..."], "auth": ["..."] }
+},
+"resetAtFormats": [ { "pattern": "resets?\\s*(?:at\\s*)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)\\b", "kind": "hora12" } ],  // iso|segundos|minutos|horas|hora12|hora24; o do workspace vale primeiro
+"messages": { "auth": { "claude": "... {id}", "antigravity": "..." }, "cliMissing": { "claude": "... {bin} ... {erro}", "antigravity": "..." } }
+```
+**Fechar a pendência 5 sem código:** colar um trecho da mensagem real de cota do agy em `errorPatterns.antigravity.quota` do `orchestra.config.json` (e, se ela trouxer horário de reset, um formato em `resetAtFormats`).
+
 ## 3. `orchestra.config.json` (por workspace) — exemplo GenialClin
 
 ```jsonc

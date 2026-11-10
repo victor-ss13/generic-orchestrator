@@ -10,6 +10,15 @@ export interface EstadoPista {
   taskId: string | null;
   since: string | null;
   cooldownUntil: string | null;
+  /** Por que a pista está em cooldown (ex.: "quota: reset extraído da mensagem"). */
+  cooldownMotivo?: string | null;
+}
+
+/** Cooldown ativo da pista no instante `agoraMs`, ou undefined. */
+export function cooldownAtivo(estado: Pick<EstadoPista, 'cooldownUntil'>, agoraMs: number = Date.now()): Date | undefined {
+  if (!estado.cooldownUntil) return undefined;
+  const t = Date.parse(estado.cooldownUntil);
+  return !Number.isNaN(t) && t > agoraMs ? new Date(t) : undefined;
 }
 
 export interface EstadoPistas {
@@ -91,17 +100,22 @@ export async function ocuparPista(
   cfg: ResolvedConfig,
   lane: ProviderId,
   taskId: string,
-  opts: { permitirWorktreeSuja?: boolean } = {},
+  opts: { permitirWorktreeSuja?: boolean; /** relógio injetável (ms) */ agora?: number } = {},
 ): Promise<ResultadoOcupar> {
   const lock = await adquirirLockDasPistas(cfg.stateDir, taskId);
   if (!lock.ok) return { ok: false, motivo: `estado das pistas em uso por outro processo (pid ${lock.dono.pid})` };
   try {
     const estado = await lerPistas(cfg);
     const atual = estado.lanes[lane];
-    if (atual.status === 'busy') return { ok: false, motivo: `pista ${lane} ocupada pela tarefa ${atual.taskId}` };
-    if (atual.cooldownUntil && Date.parse(atual.cooldownUntil) > Date.now()) {
-      return { ok: false, motivo: `pista ${lane} em cooldown até ${atual.cooldownUntil}` };
+    // Reentrante: a tarefa que já segura a pista (retomada após cooldown, por exemplo) a "ocupa" de novo.
+    const propria = atual.status === 'busy' && atual.taskId === taskId;
+    if (atual.status === 'busy' && !propria) return { ok: false, motivo: `pista ${lane} ocupada pela tarefa ${atual.taskId}` };
+    const cd = cooldownAtivo(atual, opts.agora ?? Date.now());
+    if (cd) {
+      const porque = atual.cooldownMotivo ? ` (${atual.cooldownMotivo})` : '';
+      return { ok: false, motivo: `pista ${lane} em cooldown até ${cd.toISOString()}${porque}` };
     }
+    if (propria) return { ok: true, estado: atual };
 
     // `permitirWorktreeSuja`: retomada de uma tarefa que já tem alterações próprias na worktree (resume).
     const situacao = await verificarWorktrees(cfg, lane);
@@ -131,7 +145,7 @@ export async function liberarPista(cfg: ResolvedConfig, lane: ProviderId): Promi
   if (!lock.ok) throw new Error(`estado das pistas em uso por outro processo (pid ${lock.dono.pid})`);
   try {
     const estado = await lerPistas(cfg);
-    estado.lanes[lane] = { ...PISTA_LIVRE, cooldownUntil: estado.lanes[lane].cooldownUntil };
+    estado.lanes[lane] = { ...PISTA_LIVRE, cooldownUntil: estado.lanes[lane].cooldownUntil, cooldownMotivo: estado.lanes[lane].cooldownMotivo ?? null };
     await escreverPistas(cfg, estado);
     return estado.lanes[lane];
   } finally {
@@ -143,12 +157,12 @@ export async function liberarPista(cfg: ResolvedConfig, lane: ProviderId): Promi
  * Define o cooldown de uma pista (ex.: cota esgotada). O scheduler não despacha para ela até expirar.
  * Altera só o lanes.json. A detecção automática por cota/rate-limit é do M9.
  */
-export async function definirCooldown(cfg: ResolvedConfig, lane: ProviderId, ate: Date | null): Promise<EstadoPista> {
+export async function definirCooldown(cfg: ResolvedConfig, lane: ProviderId, ate: Date | null, motivo?: string): Promise<EstadoPista> {
   const lock = await adquirirLockDasPistas(cfg.stateDir);
   if (!lock.ok) throw new Error('estado das pistas em uso por outro processo (pid ' + lock.dono.pid + ')');
   try {
     const estado = await lerPistas(cfg);
-    estado.lanes[lane] = { ...estado.lanes[lane], cooldownUntil: ate ? ate.toISOString() : null };
+    estado.lanes[lane] = { ...estado.lanes[lane], cooldownUntil: ate ? ate.toISOString() : null, cooldownMotivo: ate ? (motivo ?? null) : null };
     await escreverPistas(cfg, estado);
     return estado.lanes[lane];
   } finally {

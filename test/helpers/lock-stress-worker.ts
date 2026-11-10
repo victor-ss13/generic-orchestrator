@@ -17,10 +17,11 @@ const caminho = join(stateDir, 'locks', nomeArquivoLock(nome));
 const marcador = join(stateDir, 'secao-critica.marcador');
 await mkdir(join(stateDir, 'locks'), { recursive: true });
 
-const contadores = { adquiridos: 0, ocupados: 0, violacoesExclusao: 0, leiturasCruas: 0, leiturasInvalidas: 0, lerLockInvalidos: 0 };
+const contadores = { adquiridos: 0, ocupados: 0, violacoesExclusao: 0, leiturasCruas: 0, leiturasInvalidas: 0, lerLockInvalidos: 0, erros: [] as string[] };
 const dorme = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 for (let i = 0; i < Number(iteracoesTxt); i++) {
+  try {
   const r = await adquirirLock(stateDir, nome, { taskId: `w${id}-${i}` });
   if (r.ok) {
     contadores.adquiridos++;
@@ -52,6 +53,9 @@ for (let i = 0; i < Number(iteracoesTxt); i++) {
       // ENOENT: liberado entre a checagem e a leitura
     }
     await lerLock(stateDir, nome);
+  }
+  } catch (e) {
+    contadores.erros.push((e as Error).message.slice(0, 200));
   }
 }
 console.log(JSON.stringify(contadores));

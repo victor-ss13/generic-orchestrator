@@ -43,8 +43,10 @@ if (process.env.ORCH_FAKE_SCRIPT) {
   if (passo.passo.delayMs) await esperar(passo.passo.delayMs);
   aplicarEscritas(passo); // o agente pode ter escrito antes de falhar
   const erro = passo.passo.error;
+  const txt = passo.passo.errorText;
+  if (erro === 'custom') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: txt ?? 'erro personalizado', terminal_reason: 'api_error' }, 1);
   if (erro === 'auth') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login', terminal_reason: 'api_error' }, 1);
-  if (erro === 'rate-limit') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: "You've hit your limit · resets 3pm", terminal_reason: 'api_error' }, 1);
+  if (erro === 'rate-limit') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: txt ?? "You've hit your limit · resets 3pm", terminal_reason: 'api_error' }, 1);
   if (erro === 'overloaded') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: 'API Error: overloaded_error', terminal_reason: 'api_error' }, 1);
   if (erro === 'malformado') {
     process.stdout.write('isto não é json\n');

@@ -1,33 +1,40 @@
 import type { ResolvedConfig } from '../config/load.js';
 import { PROVIDERS, type ProviderId } from '../config/schema.js';
-import { lerPistas, verificarWorktrees, type EstadoPista } from './lanes.js';
+import { cooldownAtivo, lerPistas, verificarWorktrees, type EstadoPista } from './lanes.js';
+import { formatarDuracao } from './cota.js';
 import { recuperarInterrompidas } from './recovery.js';
 import { listarTarefas, type Evento, type Tarefa } from './state.js';
 
 const ROTULO_PISTA: Record<ProviderId, string> = { claude: 'claude', antigravity: 'antigravity' };
 
-/** Detalhe de uma pista (sem o nome), com o alerta de tarefa interrompida quando houver. */
-export function detalhePista(lane: ProviderId, estado: EstadoPista, tarefas: Tarefa[]): string {
-  if (estado.status === 'idle') {
-    const cool = estado.cooldownUntil && Date.parse(estado.cooldownUntil) > Date.now() ? ` (cooldown até ${estado.cooldownUntil})` : '';
-    return `livre${cool}`;
-  }
+/** Texto do cooldown (horário de término e tempo restante), ou vazio se a pista não está em cooldown. */
+export function textoCooldown(estado: EstadoPista, agoraMs: number): string {
+  const cd = cooldownAtivo(estado, agoraMs);
+  if (!cd) return '';
+  const porque = estado.cooldownMotivo ? `; ${estado.cooldownMotivo}` : '';
+  return `cooldown até ${cd.toISOString()} (restam ${formatarDuracao(cd.getTime() - agoraMs)}${porque})`;
+}
+
+/** Detalhe de uma pista (sem o nome), com o cooldown e o alerta de tarefa interrompida quando houver. */
+export function detalhePista(lane: ProviderId, estado: EstadoPista, tarefas: Tarefa[], agoraMs: number = Date.now()): string {
+  const cool = textoCooldown(estado, agoraMs);
+  if (estado.status === 'idle') return cool ? `livre, ${cool}` : 'livre';
   const t = tarefas.find((x) => x.id === estado.taskId);
   const situacao = t ? `${t.status}` : 'tarefa não encontrada';
   const alerta =
     t?.status === 'needs_user' && t.motivo === 'interrupted'
       ? `  ⚠ tarefa interrompida: rode "orchestra lane release ${lane}" para liberar`
       : '';
-  return `ocupada pela tarefa ${estado.taskId} (${situacao}, desde ${estado.since})${alerta}`;
+  return `ocupada pela tarefa ${estado.taskId} (${situacao}, desde ${estado.since})${cool ? `; ${cool}` : ''}${alerta}`;
 }
 
 /** Linhas do `orchestra status`: pistas e tarefas recentes. Recupera órfãos antes de mostrar. */
-export async function linhasStatus(cfg: ResolvedConfig): Promise<string[]> {
+export async function linhasStatus(cfg: ResolvedConfig, agoraMs: number = Date.now()): Promise<string[]> {
   await recuperarInterrompidas(cfg);
   const pistas = await lerPistas(cfg);
   const tarefas = await listarTarefas(cfg.stateDir);
   const out: string[] = ['Pistas:'];
-  for (const p of PROVIDERS) out.push(`  ${ROTULO_PISTA[p].padEnd(12)}${detalhePista(p, pistas.lanes[p], tarefas)}`);
+  for (const p of PROVIDERS) out.push(`  ${ROTULO_PISTA[p].padEnd(12)}${detalhePista(p, pistas.lanes[p], tarefas, agoraMs)}`);
   out.push('', 'Tarefas recentes:');
   if (tarefas.length === 0) out.push('  (nenhuma)');
   for (const t of tarefas.slice(0, 20)) {
@@ -40,11 +47,11 @@ export async function linhasStatus(cfg: ResolvedConfig): Promise<string[]> {
 }
 
 /** Linhas do `orchestra lane status`: estado de uma pista e situação de cada worktree (somente leitura). */
-export async function linhasLaneStatus(cfg: ResolvedConfig, lane: ProviderId): Promise<string[]> {
+export async function linhasLaneStatus(cfg: ResolvedConfig, lane: ProviderId, agoraMs: number = Date.now()): Promise<string[]> {
   await recuperarInterrompidas(cfg);
   const estado = (await lerPistas(cfg)).lanes[lane];
   const tarefas = await listarTarefas(cfg.stateDir);
-  const out = [`Pista ${lane}: ${detalhePista(lane, estado, tarefas)}`];
+  const out = [`Pista ${lane}: ${detalhePista(lane, estado, tarefas, agoraMs)}`];
   for (const w of await verificarWorktrees(cfg, lane)) {
     if (w.erro) out.push(`  ${w.repo}: inacessível (${w.erro.split('\n')[0]})`);
     else if (w.alteracoes.length === 0) out.push(`  ${w.repo}: limpa`);
