@@ -378,3 +378,45 @@ Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real d
 - **(11) Separar testes lentos do ciclo rápido (M10)**: a suíte leva ~2 min (processos node das CLIs falsas); propor um conjunto rápido (unitários) e um completo (integração), por exemplo por pasta ou tag.
 - **M7b pendente no outro computador**, em sessão nova (falta o texto exato da tarefa e o estado das worktrees; teto de 12 chamadas, sem Opus).
 - Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00`.
+
+## M7b — Primeira execução real supervisionada (EM ANDAMENTO, não commitado)
+
+**Pendências novas (registradas no preparo)**
+- **(13) `orchestra doctor --lane <pista>`**: o doctor sempre percorre as worktrees das DUAS pistas (`PROVIDERS` em `core/doctor.ts`). Propor filtro `--lane` para verificar só as worktrees (e o binário) de uma pista, mantendo a isolação entre pistas. Alvo: M10.
+- **Observação (M7b):** nesta execução o `doctor` completo foi **substituído por verificações manuais** (`--version` da CLI da pista, e `git rev-parse --abbrev-ref HEAD`, `git status --porcelain` e `git log --oneline -3` somente nas worktrees da pista do Claude), para respeitar a isolação das pistas: nenhuma worktree da pista do Antigravity foi lida, listada ou verificada.
+- **(14) `orchestra lane status` sem argumento** itera as duas pistas e lê o `git status` das worktrees de ambas (`cli/commands/lane.ts`). Em execuções que devem isolar uma pista, usar sempre `lane status <pista>`. Avaliar um aviso ou um `--lane` obrigatório em modo isolado (M10).
+- **(15) Defeito cosmético**: `core/visao.ts` (`linhasStatus`) imprime cada aviso de sobreposição duas vezes (laço de `t.avisos` duplicado). Corrigir no M10 (sem mudança de código nesta execução).
+
+**Auditoria de leitura de git do `run --tier 2 --repos backend` (pista Claude), feita lendo o código**
+- Toda leitura de git passa por `gitReadonly`/`gitReadonlyBuffer` e vem de 5 pontos, todos parametrizados pela pista da rota (`claude`): `ocuparPista` → `verificarWorktrees(cfg, lane)`; scope guard e patch de segurança → `planejarMonitoramento(cfg, lane, …)` (`worktrees[lane]` de cada repo; pastas sem sufixo só se autorizadas, e não há `--authorize`); `summary.ts` → `worktrees[t.route.lane]` dos repos da tarefa.
+- Nenhum desses caminhos lê worktree da pista oposta. As pastas da pista oposta aparecem apenas como TEXTO (regras `deny` em `negarCaminhos` e "Pastas proibidas" no handoff), sem nenhuma leitura de disco ou git. `orchestra status` e `logs` leem só `lanes.json`/`task.json`/`events.jsonl`.
+- Observação: a verificação de pista suja cobre as worktrees da pista de TODOS os repos lógicos do config, não só os de `--repos`.
+- **(16) Convenção de branches por pista (M10):** cada repositório terá as branches `tasks/claude` e `tasks/antigravity` (uma por pista; confirmado pelo autor para as worktrees da pista do Claude nesta execução). A config deve conhecer isso (por exemplo `laneBranches` por ferramenta) e a checagem de pista pronta (`ocuparPista`/`verificarWorktrees`) deve verificar, em modo somente leitura (`rev-parse --abbrev-ref HEAD`) e **só na pista da tarefa**, que cada worktree está na branch esperada, recusando a execução se não estiver. Nota de nomes para a Fase 2 registrada em `docs/04` (`tasks/<ferramenta>--<id>`, nunca `tasks/<ferramenta>/<id>`).
+- Pendências 13, 14 e 15 aceitas pelo autor.
+
+**Ajustes de código antes da execução real (M7b, offline, CLIs falsas; entram no commit final do M7b)**
+- **Allow-list de Bash por papel** no `--settings` (`permissions.allow`, além dos `deny`): developer/tester `Bash(dotnet build:*)`, `Bash(dotnet test:*)` + `Bash(git status|diff|log:*)`; planner/reviewer só `Bash(git status|diff|log:*)`. `providers/hardening.ts` (`bashPermitidoDoPapel`, `validarAllowBash`): uma trava recusa GERAR o arquivo se alguma regra de allow contiver `dotnet ef`, escrita do git (add, commit, push, reset, clean, restore, checkout, stash e afins), `curl`/`wget`, `rm`/`del`. Os `deny` de caminho ficam idênticos (24 regras). Motivo: com `--permission-prompts none`, o que não está permitido é negado, e o Developer precisa compilar.
+- **`permission_denials` registradas**: `RunResult.permissionDenials` (resumo `{tool, alvo}`, alvo truncado em 200 caracteres); evento `permission_denied` em `events.jsonl`; `task.negacoes` (até 100); `orchestra status` mostra até 5 por tarefa; `summary.md` ganhou a seção "Negações de permissão" (sempre presente).
+- CLI falsa: passo de roteiro `denials`. Testes: `test/integration/m7b-ajustes.test.ts` (23 novos; suíte: 388 testes verdes; typecheck, lint e build limpos). Inclui o teste de regressão do arquivo de settings gerado por papel.
+- Texto da tarefa do M7b passou a terminar com a frase: validação pode se limitar a `dotnet build` da solution, sem a suíte completa (não é mudança de código: é parte do texto passado ao `run`).
+- Dry-run de conferência (nova tarefa): handoffs +143 caracteres cada (a frase nova), `deny` idêntico ao anterior, `allow` novo; nenhuma CLI chamada.
+
+**Pendências novas**
+- **(17) Validar na execução real se a allow-list de Bash foi suficiente**, observando as `permission_denials` (status, summary e events). Se `dotnet build` ou `git diff` foram negados, ajustar a sintaxe das regras (prefixo `:*` vs. espaço) e registrar.
+- **(18) Comparar `git diff --name-only` com os arquivos previstos nas seções 3 e 4 do PLANO** e sinalizar arquivos extras, no mínimo como aviso no `summary.md` (hoje o scope guard não distingue "outro arquivo da worktree" de uma alteração válida; só se vê no diff).
+
+## M7b — resultado da primeira execução real (pista do Claude) — aguardando aprovação do autor, NÃO commitado
+
+Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §11. Resumo: `done` (APPROVED + PASSED) em 3 iterações, 9 chamadas reais (teto 12), nenhum Opus, 0 violações de escopo, diff de 1 arquivo (+27/−0, só comentários), nada commitado, HEADs intactos.
+
+**Divergências e defeitos encontrados (sem correção de código nesta etapa)**
+- **(17) resolvida como "insuficiente"**: 14 `permission_denials`. Faltou cobrir a ferramenta `PowerShell` (Windows) e as formas `git -C <pasta>`/`cd <pasta> && …`. Propor: regras equivalentes para `PowerShell(dotnet build:*)`/`PowerShell(dotnet test:*)`/leitura de git, e uma forma de `git` com caminho que NÃO libere escrita (`git -C` genérico liberaria `git -C … add/commit`; testar a sintaxe de curinga antes). Alternativa: orientar no handoff a usar caminho absoluto em `dotnet build <sln>` e `git -C` só com subcomandos de leitura. Efeito prático: 2 iterações e 4 chamadas extras por falta de build.
+- **(19) `planoIndicaMigration`** dá falso positivo com negação no formato "Migration: não." (regex de negação não cobre `: não`, "não mudam/afeta"). Adquiriu `migrations:<repo>` sem necessidade.
+- **(20) `caminhosDoPlano`** conta "- Nenhum." como arquivo; contamina `arquivosPrevistos` e o aviso de sobreposição.
+- **(21) O orquestrador aceita `TEST STATUS: PASSED` mesmo com critérios `[ ]` em aberto no TEST REPORT.** Avaliar um aviso no `summary.md`.
+- **(22)** O Planner em modo plan não grava arquivo (escrita negada) e devolve o plano no texto; o orquestrador já lida com isso (`cortarPlano`), mas o texto do agente inclui um preâmbulo no plano. Nenhuma ação necessária.
+- **(18)** Confirmada a necessidade: o diff coube na previsão, mas nada compara `git diff --name-only` com as seções 3 e 4 do plano.
+- **Operação:** o monitoramento de eventos com `cut` no fim do pipe reteve a saída em buffer e não alertou a tempo sobre as negações. Para execuções supervisionadas, usar `orchestra logs --follow` ou `grep --line-buffered` sem `cut` depois.
+- A tarefa terminou `done`, a pista voltou a `livre`, e a worktree continua suja com o resultado (D10: nova tarefa só depois de o autor commitar ou limpar).
+
+**Estado do repositório do orquestrador:** alterações não commitadas = código dos itens 1 e 2 do pré-M7b (allow-list e `permission_denials`), testes (388 verdes), docs (`CHANGELOG`, `04`, `RESUMO`). Commit "M7b: primeira execução real (pista Claude)" só após aprovação do autor.

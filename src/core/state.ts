@@ -101,6 +101,8 @@ export interface Tarefa {
   /** O processo fica esperando a pista/lock (`--wait`) em vez de estacionar a tarefa. */
   wait?: boolean;
   usage?: { calls: number; costUsd: number };
+  /** Negações de permissão informadas pela CLI (`permission_denials`), para diagnosticar bloqueios. */
+  negacoes?: Array<{ iter: number; role: string; tool: string; alvo: string }>;
   /** Pastas dos patches de segurança salvos antes de papéis somente leitura. */
   safetyPatches?: string[];
 }

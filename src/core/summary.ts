@@ -76,6 +76,13 @@ export function montarResumo(args: {
   for (const a of args.avisos) out.push(`- ${a}`);
   out.push('');
 
+  out.push('## Negações de permissão', '');
+  const negacoes = t.negacoes ?? [];
+  if (negacoes.length === 0) out.push('Nenhuma negação de permissão informada pela CLI.');
+  for (const n of negacoes) out.push(`- iteração ${n.iter}, ${n.role}: \`${n.tool}\` → \`${n.alvo.replace(/`/g, "'")}\``);
+  if (negacoes.length > 0) out.push('', '> Cada item é uma ferramenta que a CLI recusou (`permission_denials`). Compare com a allow-list de Bash do papel.');
+  out.push('');
+
   out.push('## Relatórios finais', '');
   for (const [titulo, texto] of [
     ['DEV REPORT', args.relatoriosFinais.dev],

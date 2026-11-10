@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import type { Provider, RunResult } from '../providers/provider.js';
-import { ferramentasNegadasDoPapel } from '../providers/hardening.js';
+import { bashPermitidoDoPapel, ferramentasNegadasDoPapel } from '../providers/hardening.js';
 import { gravarHandoff, HandoffGrandeDemais, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirLock, liberarLock } from './locks.js';
 import { calcularBackoffMs, calcularCooldown, formatarDuracao, preencherMensagem } from './cota.js';
@@ -77,6 +77,8 @@ const STATUS_DA_ETAPA: Record<EtapaPipeline, EstadoTarefa> = {
 
 const MODO_DO_PAPEL = { planner: 'plan', reviewer: 'plan', developer: 'edit', tester: 'edit' } as const;
 const SOMENTE_LEITURA: ReadonlySet<PapelPipeline> = new Set<PapelPipeline>(['planner', 'reviewer']);
+/** Teto de negações de permissão guardadas em task.json (o histórico completo fica em events.jsonl). */
+const MAX_NEGACOES_NA_TAREFA = 100;
 
 const NN = (n: number): string => String(n).padStart(2, '0');
 
@@ -348,6 +350,7 @@ class Pipeline {
         timeoutMs,
         negarCaminhos: this.negarCaminhos(t),
         ferramentasNegadas: ferramentasNegadasDoPapel(papel),
+        permitirComandos: bashPermitidoDoPapel(papel),
         rawDir: join(this.dirIter(iter), 'raw'),
         rawName: nomeRaw,
         ...(this.deps.signal ? { signal: this.deps.signal } : {}),
@@ -356,8 +359,13 @@ class Pipeline {
 
       // Uso: contado mesmo em falha (a chamada consumiu cota).
       const atual = await this.ler();
+      // Negações de permissão da CLI (Claude): guardadas na tarefa (status e summary) e em events.jsonl.
+      const negacoes = resultado.permissionDenials ?? [];
       t = await this.persistir({
         usage: { calls: (atual.usage?.calls ?? 0) + 1, costUsd: (atual.usage?.costUsd ?? 0) + (resultado.usage?.costUsd ?? 0) },
+        ...(negacoes.length > 0
+          ? { negacoes: [...(atual.negacoes ?? []), ...negacoes.map((n) => ({ iter, role: papel, tool: n.tool, alvo: n.alvo }))].slice(0, MAX_NEGACOES_NA_TAREFA) }
+          : {}),
       });
       await this.evento('role_finished', {
         role: papel,
@@ -366,6 +374,7 @@ class Pipeline {
         durationMs: resultado.durationMs,
         ...(resultado.error ? { erro: resultado.error.kind, mensagem: resultado.error.message } : {}),
       });
+      if (negacoes.length > 0) await this.evento('permission_denied', { role: papel, iter, tentativa: tentativa - 1, n: negacoes.length, itens: negacoes });
 
       // Scope guard: sempre, inclusive depois de falha (o agente pode ter escrito antes de cair).
       const depois = await tirarSnapshots(dirs);

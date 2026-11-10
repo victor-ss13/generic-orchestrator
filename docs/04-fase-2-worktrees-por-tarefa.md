@@ -50,3 +50,7 @@ Com worktree por tarefa, o `--carry-patch` fica natural: gerar `git diff` na wor
 - `scope-guard` e `handoff` recebem a lista de diretórios da tarefa por parâmetro (nunca derivam do nome da ferramenta dentro do código).
 - `lanes.ts` isolado atrás de interface `ExecutionSlots` (Fase 1: 1 vaga por ferramenta; Fase 2: N).
 - Locks já chaveados por recurso (`migrations:<repo>`), não por pista.
+
+## Nota sobre nomes de branch (convenção do autor, registrada no M7b)
+
+Na Fase 1 cada repositório tem uma branch fixa por pista: `tasks/claude` e `tasks/antigravity`. Na Fase 2 **não usar** `tasks/<ferramenta>/<id>`: como a branch `tasks/<ferramenta>` já existe, o Git não aceita criar uma referência "dentro" dela (conflito de diretório/arquivo em `refs/heads`). Usar `tasks/<ferramenta>--<id>`. O mesmo vale para a `task/<id>` citada acima, se vier a coexistir com uma branch `task`.

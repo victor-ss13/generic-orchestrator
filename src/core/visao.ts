@@ -42,7 +42,18 @@ export async function linhasStatus(cfg: ResolvedConfig, agoraMs: number = Date.n
     out.push(`  ${t.id}  ${t.status.padEnd(12)}${motivo}  ${t.description}`);
     for (const a of t.avisos ?? []) out.push(`      ⚠ ${a}`);
     for (const a of t.avisos ?? []) out.push(`      ⚠ ${a}`);
+    for (const l of linhasNegacoes(t)) out.push(l);
   }
+  return out;
+}
+
+/** Linhas de aviso das negações de permissão de uma tarefa (vazio se não houve). Mostra até 5; o resto está no summary.md. */
+export function linhasNegacoes(t: Pick<Tarefa, 'negacoes'>): string[] {
+  const n = t.negacoes ?? [];
+  if (n.length === 0) return [];
+  const out = [`      ⚠ ${n.length} negação(ões) de permissão da CLI:`];
+  for (const x of n.slice(0, 5)) out.push(`          iteração ${x.iter}, ${x.role}: ${x.tool} → ${x.alvo}`);
+  if (n.length > 5) out.push(`          … e mais ${n.length - 5} (veja o summary.md e o events.jsonl)`);
   return out;
 }
 

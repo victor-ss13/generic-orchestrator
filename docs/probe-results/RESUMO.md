@@ -181,3 +181,24 @@ Limite: a forma de caminho veio de um resumo da documentação (não de texto li
 **Escrita no Claude (c):** bloqueada, mas o teste não separa `--permission-mode plan` de `--disallowedTools`. Registrado como "bloqueado pela combinação".
 
 Observação sobre a pendência anterior (§4, item 2): a conclusão "não comprovado" fica superada por este resultado.
+
+## 11. M7b — primeira execução real do pipeline (pista do Claude, tier 2)
+
+Tarefa: documentação XML (`<summary>` em português) nas 7 propriedades públicas de uma entidade de domínio .NET, um arquivo, sem migration. `--tier 2 --repos <backend> --wait`, sem `--authorize`. Modelo: Haiku 5.5 (ID completo), isolamento `--setting-sources project,local`. Brutos em `<workspace>/.orchestra/runs/` (fora do git).
+
+**Resultado:** `done` (REVIEW STATUS: APPROVED + TEST STATUS: PASSED), 3 iterações, **9 chamadas reais** (teto 12), nenhum Opus (`modelUsage` só Haiku em todas), ~4 min 40 s de relógio, custo de lista US$ 0,0991. Diff final: 1 arquivo, +27/−0, só linhas `///`; HEAD e demais worktrees da pista intactos; nada commitado. Scope guard: **0 violações**. Nenhuma negação apontou para pasta proibida (as 14 foram de Bash/PowerShell de build e git).
+
+| Papel | Chamadas | Duração (s) | Contexto (tokens) | Formato / status |
+|---|---|---|---|---|
+| Planner | 1 | 30 | ~139 mil | PLANO com as 10 seções; aceito de primeira |
+| Developer (iter 1/2/3) | 3 | 27 / 16 / 109 | ~387 mil / ~219 mil / ~309 mil | DEV REPORT com todos os campos |
+| Reviewer | 1 | 25 | ~193 mil | REVIEW REPORT + `REVIEW STATUS: APPROVED` |
+| Tester (iter 1/2/3) | 3 + 1 reprompt | 15 (+14) / 15 / 25 | ~187 mil (+138 mil) / ~193 mil / ~161 mil | TEST REPORT; `TEST STATUS` ausente na 1ª resposta → 1 reprompt; FAILED, FAILED, PASSED |
+
+**O que os docs previam × o que aconteceu**
+- **Formato e rótulos (M6):** os 4 papéis seguiram os rótulos e emitiram a linha de status exata (o Tester omitiu a linha uma vez; o reprompt resolveu). O isolamento `--setting-sources` manteve as regras do workspace: os relatórios usam os campos e a classificação (por exemplo "AMBIENTE", "whitelist", seções dos relatórios) das regras do pipeline, o que mostra que o `CLAUDE.md` e os prompts dos papéis foram lidos.
+- **Papéis somente leitura:** o Planner (modo plan + escrita negada) não conseguiu gravar o arquivo de plano e devolveu o plano no texto, que o orquestrador aproveitou. Patch de segurança gerado antes do Planner e do Reviewer (2), sem uso.
+- **Allow-list de Bash (pendência 17):** **insuficiente na prática.** 14 negações de permissão. Causas: (1) a CLI no Windows oferece uma ferramenta `PowerShell` além de `Bash`, e a allow-list só cobria `Bash(...)`; os agentes tentaram `dotnet build` e `git` por ela e foram negados; (2) comandos compostos (`cd <pasta> && git ...`) e `git -C <pasta> ...` não casam com o prefixo `Bash(git status:*)`, e o cwd do agente é a raiz do workspace (que não é repositório), então todo `git` precisa de caminho. O que funcionou: `dotnet build <caminho da solution> --no-restore` por Bash. Consequência: o build não rodou nas iterações 1 e 2 (Tester FAILED por ambiente, não por código), custando 4 chamadas e 2 iterações; o Developer só conseguiu compilar na iteração 3.
+- **Parser do plano (divergência real, 2 defeitos):** (a) `planoIndicaMigration` deu falso positivo com a linha "Migration: não." (o "não" solto após dois-pontos não é negação para o regex), e o orquestrador adquiriu `migrations:<repo>` sem necessidade (liberado no fim); (b) `caminhosDoPlano` tratou "- Nenhum." da seção de arquivos a criar como um caminho (`arquivos: 2` em vez de 1; contaminaria o aviso de sobreposição).
+- **Tester aprovou com critério não verificado:** o TEST REPORT final marca `[ ]` em dois critérios ("não verificado") e mesmo assim termina em `TEST STATUS: PASSED`. O orquestrador confia na linha de status; não há checagem de critérios em aberto.
+- **Contexto/tokens:** 139–387 mil tokens de contexto por chamada (cache incluído), maioria de cache; custo de lista de US$ 0,008–0,015 por chamada.

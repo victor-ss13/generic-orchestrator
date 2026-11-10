@@ -90,6 +90,8 @@ export interface PassoRoteiro {
   /** Texto do erro (substitui a mensagem padrão do cenário). */
   errorText?: string;
   delayMs?: number;
+  /** Negações de permissão simuladas (só fake-claude): `permission_denials` da saída JSON. */
+  denials?: Array<{ tool_name: string; tool_input: Record<string, unknown> }>;
   costUsd?: number;
 }
 export type Roteiro = Partial<Record<'classifier' | 'planner' | 'developer' | 'reviewer' | 'tester', PassoRoteiro[]>>;

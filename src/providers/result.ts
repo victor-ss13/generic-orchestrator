@@ -1,4 +1,4 @@
-import type { ErrorKind, RunError, RunResult, RunUsage } from './provider.js';
+import type { ErrorKind, NegacaoPermissao, RunError, RunResult, RunUsage } from './provider.js';
 
 export interface SumarioProcesso {
   exitCode: number | null;
@@ -33,7 +33,13 @@ export function resultadoFalha(
 export function resultadoProcesso(
   p: SumarioProcesso,
   erro: RunError | undefined,
-  dados: { text?: string | undefined; structured?: unknown; modelsUsed?: string[] | undefined; usage?: RunUsage | undefined },
+  dados: {
+    text?: string | undefined;
+    structured?: unknown;
+    modelsUsed?: string[] | undefined;
+    usage?: RunUsage | undefined;
+    permissionDenials?: NegacaoPermissao[] | undefined;
+  },
 ): RunResult {
   const result: RunResult = {
     ok: erro === undefined,
@@ -47,6 +53,7 @@ export function resultadoProcesso(
   if (dados.structured !== undefined) result.structured = dados.structured;
   if (dados.modelsUsed) result.modelsUsed = dados.modelsUsed;
   if (dados.usage) result.usage = dados.usage;
+  if (dados.permissionDenials && dados.permissionDenials.length > 0) result.permissionDenials = dados.permissionDenials;
   if (erro) result.error = erro;
   return result;
 }

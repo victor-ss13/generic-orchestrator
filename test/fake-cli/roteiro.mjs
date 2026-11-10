@@ -13,6 +13,7 @@
 //   writes      [{ path, content }] arquivos gravados antes de responder (simula edição do agente)
 //   error       quota | rate-limit | auth | overloaded | malformado | exit
 //   delayMs     espera antes de responder (para testar cancelamento)
+//   denials     [{ tool_name, tool_input }] devolvidos em permission_denials (só fake-claude)
 //
 // Contabilidade: ORCH_FAKE_SCRIPT + ".state.json" (contadores por papel) e ".calls.jsonl" (uma linha por chamada,
 // com papel, iteração, provider, modelo, modo e flags de hardening) para os testes conferirem o que foi chamado.

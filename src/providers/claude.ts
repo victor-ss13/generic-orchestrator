@@ -7,6 +7,7 @@ import {
   ProviderInputError,
   type ErrorKind,
   type Mode,
+  type NegacaoPermissao,
   type Provider,
   type RunRequest,
   type RunResult,
@@ -93,6 +94,27 @@ export function parseClaudeJson(stdout: string): ClaudeJson | undefined {
   }
 }
 
+const MAX_ALVO = 200;
+
+/**
+ * Resume `permission_denials` do JSON do Claude (`{ tool_name, tool_input }`) em `{ tool, alvo }`.
+ * O alvo é o comando (Bash) ou o caminho (Read/Edit/Write), truncado. Devolve `undefined` se não houve negação.
+ */
+export function resumirNegacoes(bruto: unknown[] | undefined): NegacaoPermissao[] | undefined {
+  if (!Array.isArray(bruto) || bruto.length === 0) return undefined;
+  const out: NegacaoPermissao[] = bruto.map((item) => {
+    const o = (typeof item === 'object' && item !== null ? item : {}) as { tool_name?: unknown; tool_input?: unknown };
+    const entrada = (typeof o.tool_input === 'object' && o.tool_input !== null ? o.tool_input : {}) as Record<string, unknown>;
+    const candidato = entrada.command ?? entrada.file_path ?? entrada.path ?? entrada.pattern;
+    const alvo = typeof candidato === 'string' ? candidato : JSON.stringify(o.tool_input ?? null);
+    return {
+      tool: typeof o.tool_name === 'string' ? o.tool_name : 'desconhecida',
+      alvo: alvo.length > MAX_ALVO ? `${alvo.slice(0, MAX_ALVO)}…` : alvo,
+    };
+  });
+  return out;
+}
+
 const PADROES_CLAUDE_PADRAO: PadroesErro = compilarPadroes(PADROES_PROVISORIOS.claude);
 
 /**
@@ -134,10 +156,10 @@ export function criarProviderClaude(bin: string, prefixo: string[] = [], padroes
       let args: string[];
       try {
         let settingsPath: string | undefined;
-        if (req.negarCaminhos && req.negarCaminhos.length > 0) {
+        if ((req.negarCaminhos && req.negarCaminhos.length > 0) || (req.permitirComandos && req.permitirComandos.length > 0)) {
           mkdirSync(req.rawDir, { recursive: true });
           settingsPath = join(req.rawDir, `${req.rawName}.settings.json`);
-          writeFileSync(settingsPath, gerarSettingsHardening(req.negarCaminhos), 'utf8');
+          writeFileSync(settingsPath, gerarSettingsHardening(req.negarCaminhos ?? [], req.permitirComandos ?? []), 'utf8');
         }
         args = argsClaude(req, settingsPath);
       } catch (e) {
@@ -190,6 +212,7 @@ export function criarProviderClaude(bin: string, prefixo: string[] = [], padroes
           structured: req.jsonSchema ? json?.structured_output : undefined,
           modelsUsed: json?.modelUsage ? Object.keys(json.modelUsage) : undefined,
           usage: json?.total_cost_usd !== undefined ? { costUsd: json.total_cost_usd } : undefined,
+          permissionDenials: resumirNegacoes(json?.permission_denials),
         },
       );
     },

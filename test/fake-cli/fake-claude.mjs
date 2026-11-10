@@ -43,6 +43,7 @@ if (process.env.ORCH_FAKE_SCRIPT) {
   if (passo.passo.delayMs) await esperar(passo.passo.delayMs);
   aplicarEscritas(passo); // o agente pode ter escrito antes de falhar
   const erro = passo.passo.error;
+  base.permission_denials = passo.passo.denials ?? []; // simula negações de permissão ({ tool_name, tool_input })
   const txt = passo.passo.errorText;
   if (erro === 'custom') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: txt ?? 'erro personalizado', terminal_reason: 'api_error' }, 1);
   if (erro === 'auth') emitir({ ...base, type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login', terminal_reason: 'api_error' }, 1);
