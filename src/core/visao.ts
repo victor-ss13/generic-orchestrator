@@ -33,6 +33,8 @@ export async function linhasStatus(cfg: ResolvedConfig): Promise<string[]> {
   for (const t of tarefas.slice(0, 20)) {
     const motivo = t.motivo ? ` [${t.motivo}]` : '';
     out.push(`  ${t.id}  ${t.status.padEnd(12)}${motivo}  ${t.description}`);
+    for (const a of t.avisos ?? []) out.push(`      ⚠ ${a}`);
+    for (const a of t.avisos ?? []) out.push(`      ⚠ ${a}`);
   }
   return out;
 }
@@ -59,4 +61,19 @@ export function formatarEvento(e: Evento): string {
     .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`)
     .join(' ');
   return `${hora}  ${e.event}${detalhes ? `  ${detalhes}` : ''}`;
+}
+
+/** Linhas do `orchestra queue list`: tarefas da fila ainda não encerradas, com o motivo da espera. */
+export async function linhasFila(cfg: ResolvedConfig): Promise<string[]> {
+  await recuperarInterrompidas(cfg);
+  const tarefas = (await listarTarefas(cfg.stateDir)).filter((t) => t.fila).reverse();
+  const abertas = tarefas.filter((t) => !['done', 'cancelled', 'failed'].includes(t.status));
+  if (abertas.length === 0) return ['(fila vazia)'];
+  const out: string[] = [];
+  for (const t of abertas) {
+    const lane = t.route ? ` pista ${t.route.lane}, tier ${t.route.tier}` : ' (ainda não classificada)';
+    const motivo = t.motivo ? ` [${t.motivo}]` : '';
+    out.push(`  ${t.id}  ${t.status.padEnd(13)}${lane}${motivo}  ${t.description}`);
+  }
+  return out;
 }

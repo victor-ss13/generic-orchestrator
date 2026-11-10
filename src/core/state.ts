@@ -88,6 +88,12 @@ export interface Tarefa {
   /** Relatórios de iterações anteriores a esta não entram nos handoffs (após fallback de cota). */
   baseRelatorios?: number;
   dryRun?: boolean;
+  /** Entrou pela fila (`queue add`): o scheduler despacha. */
+  fila?: boolean;
+  /** Arquivos previstos no PLANO (seções alterar/criar), normalizados; base do aviso de sobreposição. */
+  arquivosPrevistos?: string[];
+  /** Avisos informativos (sobreposição com outra tarefa ativa). Nunca bloqueiam. */
+  avisos?: string[];
   /** Um papel com escrita (Developer/Tester) já rodou: a worktree pode ter alterações da própria tarefa (resume). */
   trabalhoIniciado?: boolean;
   /** O processo fica esperando a pista/lock (`--wait`) em vez de estacionar a tarefa. */
@@ -120,12 +126,33 @@ export function pastaTarefa(stateDir: string, id: string): string {
  * Escrita atômica: grava em arquivo temporário e renomeia por cima.
  * Um crash no meio nunca deixa o arquivo principal truncado.
  */
+/** Erros transitórios do Windows quando outro processo (antivírus, indexador, leitor) segura o arquivo. */
+const TRANSITORIOS = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const TENTATIVAS_FS = 12;
+
+async function comRetentativa<T>(op: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await op();
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (!code || !TRANSITORIOS.has(code) || i >= TENTATIVAS_FS) throw e;
+      await new Promise((r) => setTimeout(r, 10 * (i + 1)));
+    }
+  }
+}
+
+/**
+ * Escrita atômica: grava em arquivo temporário e renomeia por cima.
+ * Um crash no meio nunca deixa o arquivo principal truncado. O rename é retentado em erros
+ * transitórios do Windows (EPERM/EBUSY/EACCES).
+ */
 export async function escreverAtomico(caminho: string, texto: string): Promise<void> {
   await mkdir(join(caminho, '..'), { recursive: true });
   const tmp = `${caminho}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   await writeFile(tmp, texto, 'utf8');
   try {
-    await rename(tmp, caminho);
+    await comRetentativa(() => rename(tmp, caminho));
   } catch (e) {
     await unlink(tmp).catch(() => undefined);
     throw e;
@@ -134,7 +161,7 @@ export async function escreverAtomico(caminho: string, texto: string): Promise<v
 
 export async function lerJson<T>(caminho: string): Promise<T | undefined> {
   try {
-    return JSON.parse((await readFile(caminho, 'utf8')).replace(BOM_RE, '')) as T;
+    return JSON.parse((await comRetentativa(() => readFile(caminho, 'utf8'))).replace(BOM_RE, '')) as T;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw e;
@@ -208,7 +235,26 @@ export async function lerTarefa(stateDir: string, id: string): Promise<Tarefa | 
  * Atualiza a tarefa (leitura, merge e escrita atômica) e registra um evento opcional.
  * Um estado ausente vira erro, para não criar tarefas fantasmas.
  */
+const filasDeEscrita = new Map<string, Promise<unknown>>();
+
+/** Serializa as atualizações de uma mesma tarefa dentro do processo (o scheduler e o aviso de sobreposição escrevem em tarefas em execução). */
+function emFila<T>(id: string, op: () => Promise<T>): Promise<T> {
+  const anterior = filasDeEscrita.get(id) ?? Promise.resolve();
+  const atual = anterior.then(op, op);
+  filasDeEscrita.set(id, atual.catch(() => undefined));
+  return atual;
+}
+
 export async function atualizarTarefa(
+  stateDir: string,
+  id: string,
+  patch: Partial<Omit<Tarefa, 'id' | 'createdAt'>>,
+  evento?: string,
+): Promise<Tarefa> {
+  return emFila(id, () => atualizarTarefaSemFila(stateDir, id, patch, evento));
+}
+
+async function atualizarTarefaSemFila(
   stateDir: string,
   id: string,
   patch: Partial<Omit<Tarefa, 'id' | 'createdAt'>>,

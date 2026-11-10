@@ -290,3 +290,54 @@ Zero chamadas reais a `claude -p` / `agy -p`. O M7b (primeira execução real su
 3. Worktrees da pista do Claude: o usuário **não tem certeza** de que estão na branch certa e sem alterações pendentes. Conferir com `orchestra doctor` (somente leitura, com autorização) e `lane status` antes do `run`.
 4. Teto da primeira rodada: **12 chamadas reais, sem Opus** (`--tier 2`, escalada limitada a Haiku e Sonnet; parar e reportar se o teto ou uma violação ocorrer).
 5. Regras do pipeline do GenialClin: **os rótulos do M6 bastam por ora** (`src/core/rotulos.ts`); nenhuma leitura adicional foi autorizada. Conferir os rótulos no outro computador antes do M7b e ajustar se divergirem.
+
+## M8 — Fila e duas pistas simultâneas (concluído, só CLIs falsas)
+
+Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real do GenialClin. O M7b continua pendente (outro computador, sessão nova).
+
+**Feito**
+- `core/scheduler.ts` e `orchestra queue add|list|start|stop|cancel`:
+  - `queue add` cria a tarefa na fila (`fila: true`, `queued`) com `--tier/--authorize/--repos`. `queue start` roda em primeiro plano (um scheduler por workspace, lock `scheduler`); `--drain` sai quando a fila esvazia, `--interval` ajusta a rodada.
+  - A cada rodada, da tarefa mais antiga para a mais nova: classifica (uma por vez, sem ocupar pista), ocupa a pista (`ocuparPista`: recusa pista ocupada, em cooldown ou com worktree suja) e dispara o pipeline como promessa independente. Resultado: no máximo 1 tarefa por pista, pistas diferentes em paralelo. O motivo da espera é gravado só quando muda (`waiting_lane`: "pista claude ocupada pela tarefa X", "em cooldown até…", "worktree … não está limpa: …"; `waiting_lock`: "lock migrations:app em uso pela tarefa X") e aparece em `orchestra status` e `queue list`.
+  - Tarefa em `waiting_lock` segura a pista e só é re-despachada quando todos os locks de que precisa estão livres (sem um evento por rodada).
+  - `queue stop` pede a parada (arquivo `scheduler.stop`, lido a cada rodada); `queue cancel <id>` cancela tarefa sem processo vivo e libera a pista que ela segurava (a worktree não é tocada).
+  - `definirCooldown(cfg, lane, até)` em `lanes.ts` (só `lanes.json`). A detecção automática de cota/rate-limit continua sendo do M9.
+- **Encerramento limpo** (`Scheduler.shutdown()`, ligado a SIGINT e SIGTERM no `queue start`): para de despachar, aborta o `AbortSignal` (as CLIs em curso têm a árvore de processos morta), as tarefas se marcam `needs_user: interrupted` (inclusive durante a classificação, sem gravar rota de fallback), `summary.md` é escrito, os locks de recurso e o do scheduler são liberados, e as pistas continuam com as tarefas (`lane release`). O 2º sinal usa o comportamento padrão do Node (sai já).
+- **Aviso de sobreposição** (`core/overlap.ts`): ao fim do Planner, os arquivos das seções alterar/criar do plano (normalizados) são comparados com os de tarefas ativas em OUTRA pista e no mesmo repo lógico. Só avisa: campo `avisos` na tarefa, evento `overlap_warning`, linha `⚠` no `status` e item em "Pendências e riscos" do `summary.md`, nas duas tarefas. Nunca bloqueia. Mesma pista, repo diferente, arquivo diferente ou tarefa não ativa: sem aviso.
+- **Pendência 8 (lock)**: o lock agora é publicado de forma atômica (conteúdo completo em temporário + `link`, que falha com EEXIST), então nenhum leitor vê arquivo vazio/parcial; a leitura tolera arquivo ilegível (até 20 releituras) e só trata como lixo o que está parado há mais de 5 s; remoção de órfão só se ainda for o mesmo órfão examinado. Teste de estresse com 8 processos reais (`test/integration/lock-stress.test.ts`): zero violações de exclusão mútua e zero leituras inválidas; o mesmo teste FALHA com a implementação antiga.
+- `orchestra run --dry-run --classify`: no dry-run, faz a classificação real (uma chamada ao classificador); sem `--classify` continua usando `--tier` ou o tier padrão. Documentado no `--help` (e ignorado sem `--dry-run`).
+- Testes: de 301 para 323 (22 novos). `scheduler.test.ts` (18 cenários), `lock-stress.test.ts`, mais os ajustes de `cli.test.ts`.
+
+**Bugs reais encontrados pelos testes do M8 (e corrigidos)**
+1. `liberarLock` comparava só o pid. Com o scheduler várias tarefas rodam no mesmo processo, e a tarefa que ia esperar o lock liberava o lock de OUTRA. Agora o pipeline libera passando o `taskId`.
+2. O lock de `lanes.json` falhava na primeira recusa ("em uso por outro processo") quando duas tarefas terminavam juntas; agora tenta por até ~5 s.
+3. Escrita concorrente de `task.json`: o aviso de sobreposição escreve na tarefa de outra pista enquanto ela escreve a si mesma. As atualizações de uma tarefa passam por uma fila em memória (sem perda de atualização no processo), e `rename`/leitura/`append` são retentados em `EPERM/EBUSY/EACCES` (antivírus/indexador no Windows).
+
+**Critérios de aceite (todos com CLIs falsas)**
+Paralelo entre pistas (janelas se sobrepõem; total < 80% da soma) · mesma pista serializada, na ordem · nunca mais de 1 por pista com 4 tarefas na fila · migration no mesmo repo serializada pelo lock (`waiting_lock` com motivo no `status`) · cooldown impede o despacho até expirar · pista suja impede o despacho · encerramento limpo (needs_user interrupted, filhos mortos, sem lock órfão, pistas liberáveis) · sobreposição avisa sem bloquear · estresse do lock · `--classify`. `typecheck`, `lint`, `build`, testes verdes; `npm audit` sem vulnerabilidades.
+
+**Como verificar o Ctrl+C manualmente (Windows)**
+O teste automatizado cobre o caminho programático (`shutdown()`); o `SIGINT` do console não é enviado por testes. Verificação manual, num workspace DESCARTÁVEL com as CLIs falsas (nunca no real):
+1. Em `orchestra.config.json` do workspace de teste, aponte `bins.claude`/`bins.agy` para launchers das CLIs falsas, com `ORCH_FAKE_SCRIPT` apontando para um roteiro cujo `developer` tem `"delayMs": 120000`.
+2. `orchestra queue add "teste A" --tier 2` e `orchestra queue add "teste B" --tier 3`; `orchestra queue start`.
+3. Quando `orchestra status` mostrar as duas em `developing`, pressione Ctrl+C no terminal do scheduler. Esperado: a mensagem "Encerrando com segurança…", a saída "Scheduler encerrado." e o prompt de volta.
+4. `orchestra status`: as duas em `needs_user [interrupted]`, com o alerta "tarefa interrompida: rode lane release…"; no Gerenciador de Tarefas, nenhum `node.exe` das CLIs falsas sobrando; `.orchestra\locks\` sem `*.lock`.
+5. `orchestra lane release claude` e `orchestra lane release antigravity` (ou `orchestra resume <id>`).
+SIGTERM não é entregue como sinal no Windows (o processo é encerrado à força); o encerramento limpo no Windows é por Ctrl+C ou `queue stop`.
+
+**Decisões e limites**
+- A fila só despacha tarefas com `fila: true`; tarefas de `orchestra run` não entram no scheduler (mas ele respeita a pista que elas ocupam).
+- `queue cancel` não mata processo: tarefa em execução por outro processo vivo é recusada (use `queue stop` ou Ctrl+C).
+- Um scheduler por workspace. Dois `queue start` no mesmo workspace: o segundo é recusado.
+- A classificação é serial (uma por vez), para não disparar várias chamadas ao Flash ao mesmo tempo.
+- O aviso de sobreposição compara caminhos exatamente como o plano os escreve (normalizados: `/`, minúsculas, sem `./`); planos que usam caminhos diferentes para o mesmo arquivo não casam.
+- A suíte leva ~2,5 min (processos node das CLIs falsas; `scheduler.test.ts` tem timeout de 120 s por teste).
+
+**Pendências (estado)**
+- (5) Cota real do `agy`: M9, sem mudança (`TODO(quota-real)`); cooldown automático por cota também no M9.
+- (8) Leitura concorrente do lock: **resolvida no M8**.
+- (9) Override do minimatch: rever quando o `@typescript-eslint` atualizar.
+- Plano B do prompt do agy por arquivo: obrigatório só em ambiente com shim `.cmd`.
+- (10) Retenção do patch de segurança: M10.
+- **M7b pendente**, a executar no outro computador, em sessão nova (ver as respostas registradas acima: falta o texto exato da tarefa e o estado das worktrees; teto de 12 chamadas, sem Opus).
+- Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00`.

@@ -194,6 +194,8 @@ Camadas de reforço, da mais forte para a mais fraca:
 
 ## 7. Concorrência (Fase 1)
 
+> **Implementado no M8** (`core/scheduler.ts`): um scheduler por workspace (`orchestra queue start`), pistas independentes, motivo de espera gravado na tarefa (`waiting_lane`/`waiting_lock`), encerramento limpo por `shutdown()`, aviso de sobreposição (`core/overlap.ts`) e lock publicado de forma atômica. Detalhes e decisões em `CHANGELOG-impl.md` (M8). Dono de lock = pid **e** taskId (várias tarefas no mesmo processo).
+
 - `scheduler` executa no máximo 1 tarefa por pista; as pistas são independentes (duas tarefas em paralelo no total).
 - Tarefas em pistas diferentes que mexem no **mesmo repo lógico** são permitidas porque cada pista tem sua worktree.
   Recursos globais protegidos por **lock**: `migrations:<repo>` (criação de migration/ModelSnapshot), e opcionalmente portas/banco de teste

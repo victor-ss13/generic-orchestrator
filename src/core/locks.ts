@@ -1,4 +1,5 @@
-import { mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { link, mkdir, open, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** Lock de recurso em `<stateDir>/locks/<nome>.lock` (01 §7, 02 §4). */
@@ -45,19 +46,74 @@ function caminhoLock(stateDir: string, nome: string): string {
   return join(stateDir, 'locks', nomeArquivoLock(nome));
 }
 
-export async function lerLock(stateDir: string, nome: string): Promise<Lock | undefined> {
+type LeituraLock = { estado: 'ausente' } | { estado: 'ok'; lock: Lock } | { estado: 'ilegivel'; mtimeMs: number };
+
+/** Uma leitura crua: separa "não existe" de "existe mas não é JSON de lock" (vazio, parcial, lixo). */
+async function lerUmaVez(caminho: string): Promise<LeituraLock> {
   try {
-    const texto = await readFile(caminhoLock(stateDir, nome), 'utf8');
-    return JSON.parse(texto) as Lock;
+    const texto = await readFile(caminho, 'utf8');
+    const lock = JSON.parse(texto) as Lock;
+    if (typeof lock?.pid !== 'number' || typeof lock.since !== 'string') throw new Error('formato');
+    return { estado: 'ok', lock };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    return undefined; // lock corrompido: tratado como ausente e removido se for órfão
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { estado: 'ausente' };
+    const mtimeMs = await stat(caminho).then((st) => st.mtimeMs, () => -1);
+    return mtimeMs < 0 ? { estado: 'ausente' } : { estado: 'ilegivel', mtimeMs };
+  }
+}
+
+/** Releitura tolerante (pendência 8): arquivo ilegível é relido algumas vezes antes de ser considerado corrompido. */
+const RELEITURAS = 20;
+const ESPERA_RELEITURA_MS = 5;
+/** Lock ilegível só vira "órfão" depois de parado por mais que isso (nunca por uma leitura infeliz). */
+const IDADE_CORROMPIDO_MS = 5_000;
+
+async function lerComTolerancia(caminho: string): Promise<LeituraLock> {
+  let ultima: LeituraLock = await lerUmaVez(caminho);
+  for (let i = 0; i < RELEITURAS && ultima.estado === 'ilegivel'; i++) {
+    await new Promise((r) => setTimeout(r, ESPERA_RELEITURA_MS));
+    ultima = await lerUmaVez(caminho);
+  }
+  return ultima;
+}
+
+export async function lerLock(stateDir: string, nome: string): Promise<Lock | undefined> {
+  const l = await lerComTolerancia(caminhoLock(stateDir, nome));
+  return l.estado === 'ok' ? l.lock : undefined;
+}
+
+/**
+ * Publica o lock de forma atômica e exclusiva: o conteúdo completo é escrito num temporário e publicado
+ * com `link` (falha com EEXIST se já existir). Nenhum leitor vê o arquivo vazio ou pela metade.
+ * Se o sistema de arquivos não suportar hard link, cai para `wx` (menos forte, mas a leitura é tolerante).
+ */
+async function publicar(caminho: string, lock: Lock): Promise<'ok' | 'existe'> {
+  const tmp = `${caminho}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
+  await writeFile(tmp, JSON.stringify(lock, null, 2) + '\n', 'utf8');
+  try {
+    await link(tmp, caminho);
+    return 'ok';
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') return 'existe';
+    if (code !== 'EPERM' && code !== 'ENOSYS' && code !== 'ENOTSUP' && code !== 'EXDEV') throw e;
+    try {
+      const h = await open(caminho, 'wx');
+      await h.writeFile(JSON.stringify(lock, null, 2) + '\n', 'utf8');
+      await h.close();
+      return 'ok';
+    } catch (e2) {
+      if ((e2 as NodeJS.ErrnoException).code === 'EEXIST') return 'existe';
+      throw e2;
+    }
+  } finally {
+    await unlink(tmp).catch(() => undefined);
   }
 }
 
 /**
- * Tenta adquirir o lock de forma exclusiva (criação com `wx`). Se o lock existente for órfão,
- * remove-o e tenta uma vez mais. Não bloqueia: se outro processo tem o lock vivo, devolve o dono.
+ * Tenta adquirir o lock de forma exclusiva. Se o lock existente for órfão, remove-o (só se ainda for o MESMO
+ * órfão que foi examinado) e tenta de novo. Não bloqueia: se outro processo tem o lock vivo, devolve o dono.
  */
 export async function adquirirLock(
   stateDir: string,
@@ -74,29 +130,38 @@ export async function adquirirLock(
     ttlMs: opts.ttlMs ?? TTL_PADRAO_MS,
   };
 
-  for (let tentativa = 0; tentativa < 2; tentativa++) {
-    try {
-      const h = await open(caminho, 'wx');
-      await h.writeFile(JSON.stringify(novo, null, 2) + '\n', 'utf8');
-      await h.close();
-      return { ok: true, lock: novo };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-      const atual = await lerLock(stateDir, nome);
-      if (atual && !lockOrfao(atual)) return { ok: false, dono: atual };
-      // órfão (ou corrompido): remove e tenta de novo
-      await unlink(caminho).catch(() => undefined);
+  let dono: Lock | undefined;
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    if ((await publicar(caminho, novo)) === 'ok') return { ok: true, lock: novo };
+    const atual = await lerComTolerancia(caminho);
+    if (atual.estado === 'ausente') continue; // liberado entre a publicação e a leitura: tenta de novo
+    if (atual.estado === 'ok') {
+      dono = atual.lock;
+      if (!lockOrfao(atual.lock)) return { ok: false, dono: atual.lock };
+      // órfão: só remove se o arquivo ainda for o mesmo órfão (outro processo pode já ter assumido)
+      const de_novo = await lerUmaVez(caminho);
+      if (de_novo.estado === 'ok' && de_novo.lock.pid === atual.lock.pid && de_novo.lock.since === atual.lock.since) {
+        await unlink(caminho).catch(() => undefined);
+      }
+      continue;
     }
+    // ilegível mesmo depois das releituras: só é lixo se estiver parado há tempo; senão tratamos como ocupado
+    dono = { nome, pid: 0, taskId: null, since: new Date().toISOString(), ttlMs: TTL_PADRAO_MS };
+    if (Date.now() - atual.mtimeMs < IDADE_CORROMPIDO_MS) return { ok: false, dono };
+    await unlink(caminho).catch(() => undefined);
   }
-  const dono = await lerLock(stateDir, nome);
   if (!dono) throw new Error(`não foi possível adquirir o lock ${nome}`);
   return { ok: false, dono };
 }
 
-/** Libera o lock somente se ele pertence a este processo (ou ao pid informado). */
-export async function liberarLock(stateDir: string, nome: string, pid: number = process.pid): Promise<boolean> {
+/**
+ * Libera o lock somente se ele pertence a este processo (ou ao pid informado) e, quando `taskId` é informado,
+ * a essa tarefa. Com o scheduler, várias tarefas rodam no MESMO processo: só o pid não basta para saber o dono.
+ */
+export async function liberarLock(stateDir: string, nome: string, pid: number = process.pid, taskId?: string): Promise<boolean> {
   const atual = await lerLock(stateDir, nome);
   if (!atual || atual.pid !== pid) return false;
+  if (taskId !== undefined && atual.taskId !== taskId) return false;
   await unlink(caminhoLock(stateDir, nome)).catch(() => undefined);
   return true;
 }

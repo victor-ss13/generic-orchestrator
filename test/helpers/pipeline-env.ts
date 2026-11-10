@@ -100,6 +100,7 @@ export interface ChamadaFalsa {
   settings: string | null;
   disallowed: string[];
   cwd: string;
+  pid: number;
 }
 
 // ---------------------------------------------------------------- ambiente

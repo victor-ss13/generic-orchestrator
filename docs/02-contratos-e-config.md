@@ -277,7 +277,8 @@ orchestra probe                                    # M0: sondagem das CLIs, grav
 orchestra classify "<descrição>"                   # só classifica (imprime JSON)
 orchestra run "<descrição>" [--tier N] [--authorize repo,...] [--repos a,b] [--dry-run] [--wait]
                                                    # --dry-run: NENHUMA CLI (nem o classificador); usa --tier ou routing.defaultTier e grava os handoffs
-orchestra queue add|list|start|stop|cancel <id>
+orchestra queue add "<descrição>" [--tier N] [--authorize ..] [--repos ..] | list | start [--drain] [--interval ms] | stop | cancel <id>
+                                                   # run --dry-run [--classify]: --classify faz a classificação real no dry-run
 orchestra status [<id>] [--json]                   # pistas, fila, tarefas
 orchestra logs <id> [--follow] [--raw]
 orchestra lane status|release <claude|antigravity> # liberar pista manualmente

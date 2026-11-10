@@ -53,6 +53,7 @@ export function proximoPasso(provedor, args, prompt) {
       settings: valorDe(args, '--settings') ?? null,
       disallowed: disallowedIdx >= 0 ? args.slice(disallowedIdx + 1) : [],
       cwd: process.cwd(),
+      pid: process.pid,
     }) + '\n',
   );
   return { papel, iter, passo: passo ?? {} };

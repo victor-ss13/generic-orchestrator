@@ -20,6 +20,20 @@ export interface EstadoPistas {
 const PISTA_LIVRE: EstadoPista = { status: 'idle', taskId: null, since: null, cooldownUntil: null };
 const NOME_LOCK = 'lanes';
 
+/**
+ * O lock do lanes.json é curto (ler, decidir, gravar), mas com o scheduler várias tarefas disputam no mesmo
+ * processo ou em processos diferentes: em vez de falhar na primeira recusa, tenta por até ~5 s.
+ */
+async function adquirirLockDasPistas(stateDir: string, taskId?: string): ReturnType<typeof adquirirLock> {
+  const opts = taskId === undefined ? {} : { taskId };
+  let r = await adquirirLock(stateDir, NOME_LOCK, opts);
+  for (let i = 0; !r.ok && i < 250; i++) {
+    await new Promise((res) => setTimeout(res, 10 + Math.floor(Math.random() * 10)));
+    r = await adquirirLock(stateDir, NOME_LOCK, opts);
+  }
+  return r;
+}
+
 export function caminhoLanes(cfg: Pick<ResolvedConfig, 'stateDir'>): string {
   return join(cfg.stateDir, 'lanes.json');
 }
@@ -79,7 +93,7 @@ export async function ocuparPista(
   taskId: string,
   opts: { permitirWorktreeSuja?: boolean } = {},
 ): Promise<ResultadoOcupar> {
-  const lock = await adquirirLock(cfg.stateDir, NOME_LOCK, { taskId });
+  const lock = await adquirirLockDasPistas(cfg.stateDir, taskId);
   if (!lock.ok) return { ok: false, motivo: `estado das pistas em uso por outro processo (pid ${lock.dono.pid})` };
   try {
     const estado = await lerPistas(cfg);
@@ -113,11 +127,28 @@ export async function ocuparPista(
  * Usado pelo `orchestra lane release` e para destravar após uma interrupção.
  */
 export async function liberarPista(cfg: ResolvedConfig, lane: ProviderId): Promise<EstadoPista> {
-  const lock = await adquirirLock(cfg.stateDir, NOME_LOCK);
+  const lock = await adquirirLockDasPistas(cfg.stateDir);
   if (!lock.ok) throw new Error(`estado das pistas em uso por outro processo (pid ${lock.dono.pid})`);
   try {
     const estado = await lerPistas(cfg);
     estado.lanes[lane] = { ...PISTA_LIVRE, cooldownUntil: estado.lanes[lane].cooldownUntil };
+    await escreverPistas(cfg, estado);
+    return estado.lanes[lane];
+  } finally {
+    await liberarLock(cfg.stateDir, NOME_LOCK, lock.lock.pid);
+  }
+}
+
+/**
+ * Define o cooldown de uma pista (ex.: cota esgotada). O scheduler não despacha para ela até expirar.
+ * Altera só o lanes.json. A detecção automática por cota/rate-limit é do M9.
+ */
+export async function definirCooldown(cfg: ResolvedConfig, lane: ProviderId, ate: Date | null): Promise<EstadoPista> {
+  const lock = await adquirirLockDasPistas(cfg.stateDir);
+  if (!lock.ok) throw new Error('estado das pistas em uso por outro processo (pid ' + lock.dono.pid + ')');
+  try {
+    const estado = await lerPistas(cfg);
+    estado.lanes[lane] = { ...estado.lanes[lane], cooldownUntil: ate ? ate.toISOString() : null };
     await escreverPistas(cfg, estado);
     return estado.lanes[lane];
   } finally {

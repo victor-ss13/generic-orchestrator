@@ -30,6 +30,8 @@ export interface OpcoesRun {
   authorize?: string[];
   repos?: string[];
   dryRun?: boolean;
+  /** Só com `dryRun`: faz a classificação REAL (uma chamada ao classificador) em vez de usar o tier padrão. */
+  classify?: boolean;
   wait?: boolean;
 }
 
@@ -126,14 +128,14 @@ export async function executarRun(cfg: ResolvedConfig, opts: OpcoesRun, deps: De
     ...(opts.repos && opts.repos.length > 0 ? { repos: [...new Set(opts.repos)], reposOrigem: 'usuario' as const } : {}),
   });
   if (opts.dryRun) {
-    await classificarERotear(cfg, criada.id, deps, { semChamada: true });
+    await classificarERotear(cfg, criada.id, deps, { semChamada: opts.classify !== true });
     return executarDryRun(cfg, (await lerTarefa(cfg.stateDir, criada.id))!);
   }
   return continuarTarefa(cfg, criada.id, deps);
 }
 
 /** Classifica (se ainda não foi) e define rota e repos. No dry-run não há chamada: tier forçado ou padrão. */
-async function classificarERotear(cfg: ResolvedConfig, id: string, deps: DepsPipeline, opts: { semChamada?: boolean } = {}): Promise<Tarefa> {
+export async function classificarERotear(cfg: ResolvedConfig, id: string, deps: DepsPipeline, opts: { semChamada?: boolean } = {}): Promise<Tarefa> {
   const t = (await lerTarefa(cfg.stateDir, id))!;
   await atualizarTarefa(cfg.stateDir, id, { status: 'classifying', motivo: null }, 'classifying');
   let c: ResultadoClassificacao;
@@ -156,7 +158,12 @@ async function classificarERotear(cfg: ResolvedConfig, id: string, deps: DepsPip
       cfg,
       provider: deps.providers[cfg.classifier.provider],
       ...(t.forcedTier != null ? { tierForcado: t.forcedTier } : {}),
+      ...(deps.signal ? { signal: deps.signal } : {}),
     });
+  }
+  if (deps.signal?.aborted) {
+    // Interrompida durante a classificação: não grava a rota de fallback (o resultado foi só o cancelamento).
+    return atualizarTarefa(cfg.stateDir, id, { status: 'needs_user', motivo: 'interrupted', pid: null }, 'classify_interrupted');
   }
   await escreverAtomico(join(pastaTarefa(cfg.stateDir, id), 'classification.json'), JSON.stringify(c, null, 2) + '\n');
   const rota = resolverRota(cfg, c.tier);
@@ -180,11 +187,12 @@ async function classificarERotear(cfg: ResolvedConfig, id: string, deps: DepsPip
 }
 
 /** Do estado salvo até o fim: classificação (se faltar), pista, pipeline. Usado por `run` e `resume`. */
-async function continuarTarefa(cfg: ResolvedConfig, id: string, deps: DepsPipeline): Promise<Tarefa> {
+export async function continuarTarefa(cfg: ResolvedConfig, id: string, deps: DepsPipeline): Promise<Tarefa> {
   await atualizarTarefa(cfg.stateDir, id, { pid: process.pid, motivo: null });
   let t = (await lerTarefa(cfg.stateDir, id))!;
   if (!t.route) {
     t = await classificarERotear(cfg, id, deps);
+    if (!t.route) return t; // interrompida na classificação
     await registrarEvento(cfg.stateDir, id, {
       event: 'routed',
       tier: t.route!.tier,

@@ -138,6 +138,7 @@ export async function escreverResumo(cfg: ResolvedConfig, taskId: string, detalh
       avisos.push(`Atenção (migration): ${e.event}`);
     }
   }
+  for (const a of t.avisos ?? []) avisos.push(a);
   if ((t.safetyPatches ?? []).length > 0) {
     avisos.push(`${t.safetyPatches!.length} patch(es) de segurança salvo(s) em ${join(base, 'safety')} (antes de papéis somente leitura).`);
   }

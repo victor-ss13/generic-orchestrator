@@ -39,6 +39,7 @@ import {
   type RotaTarefa,
   type Tarefa,
 } from './state.js';
+import { normalizarCaminhoPrevisto, registrarSobreposicoes } from './overlap.js';
 import { escreverResumo } from './summary.js';
 
 /** TTL dos locks de recurso de uma tarefa: o dono morto já os torna órfãos; o TTL só cobre pids reaproveitados. */
@@ -546,7 +547,7 @@ class Pipeline {
       }
       if (!conflito) return undefined;
       // Sem segurar parte dos locks enquanto espera os outros (evita impasse entre tarefas).
-      for (const nome of obtidos) await liberarLock(this.cfg.stateDir, nome);
+      for (const nome of obtidos) await liberarLock(this.cfg.stateDir, nome, process.pid, this.taskId);
       const motivo = `lock ${conflito.nome} em uso pela tarefa ${conflito.dono.taskId ?? '?'} (pid ${conflito.dono.pid})`;
       await this.persistir({ status: 'waiting_lock', motivo, pid: t.wait ? process.pid : null }, { event: 'waiting_lock', lock: conflito.nome, motivo });
       if (!t.wait) return { status: 'waiting_lock', motivo };
@@ -558,7 +559,7 @@ class Pipeline {
 
   async liberarLocks(): Promise<void> {
     const t = await this.ler();
-    for (const nome of t.locksNecessarios ?? []) await liberarLock(this.cfg.stateDir, nome);
+    for (const nome of t.locksNecessarios ?? []) await liberarLock(this.cfg.stateDir, nome, process.pid, this.taskId);
   }
 
   /** Nomes de lock de migration para os repos de schema envolvidos na tarefa. */
@@ -640,10 +641,13 @@ class Pipeline {
     if (migracao && locks.length === 0) {
       await this.evento('migration_sem_repo_de_schema', { aviso: 'o plano indica migration, mas nenhum repo da tarefa está em schemaRepos; nenhum lock adquirido' });
     }
+    const previstos = lido.ok ? [...new Set([...lido.caminhosAlterar, ...lido.caminhosCriar].map(normalizarCaminhoPrevisto))] : [];
     await this.persistir(
-      { stage: 'developer', iteration: 1, locksNecessarios: locks, reviewValid: false },
-      { event: 'plan_ready', migration: migracao, locks },
+      { stage: 'developer', iteration: 1, locksNecessarios: locks, reviewValid: false, arquivosPrevistos: previstos },
+      { event: 'plan_ready', migration: migracao, locks, arquivos: previstos.length },
     );
+    // Advisory: avisa (status e summary.md), nunca bloqueia.
+    await registrarSobreposicoes(this.cfg.stateDir, this.taskId);
     return undefined;
   }
 

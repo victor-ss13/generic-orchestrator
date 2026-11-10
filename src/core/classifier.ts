@@ -102,6 +102,8 @@ export interface OpcoesClassificar {
   provider: Provider;
   /** `--tier` do usuário: vence a classificação e pula a chamada (01 §4). */
   tierForcado?: number;
+  /** Cancelamento (encerramento do scheduler / Ctrl+C). */
+  signal?: AbortSignal;
 }
 
 /**
@@ -147,6 +149,7 @@ export async function classificar(opts: OpcoesClassificar): Promise<ResultadoCla
       jsonSchema: SCHEMA_CLASSIFICADOR,
       rawDir,
       rawName: `tentativa-${tentativa}`,
+      ...(opts.signal ? { signal: opts.signal } : {}),
     });
 
     if (!r.ok) {

@@ -21,12 +21,13 @@ export function registerRun(program: Command): void {
     .option('--tier <n>', 'força o tier (1–6), sem chamar o classificador')
     .option('--authorize <repos>', 'repos compartilhados liberados nesta tarefa, separados por vírgula')
     .option('--repos <repos>', 'repos lógicos envolvidos (sobrescreve a classificação), separados por vírgula')
-    .option('--dry-run', 'grava os handoffs de cada papel sem chamar nenhuma CLI (nem o classificador)')
+    .option('--dry-run', 'grava os handoffs de cada papel sem chamar nenhuma CLI (nem o classificador; usa --tier ou o tier padrão)')
+    .option('--classify', 'com --dry-run: faz a classificação REAL (uma chamada ao classificador, gasta cota); sem --dry-run é ignorada')
     .option('--wait', 'espera a pista (ou o lock) ficar livre em vez de estacionar a tarefa')
     .action(
       async (
         descricao: string,
-        opts: { workspace?: string; tier?: string; authorize?: string; repos?: string; dryRun?: boolean; wait?: boolean },
+        opts: { workspace?: string; tier?: string; authorize?: string; repos?: string; dryRun?: boolean; classify?: boolean; wait?: boolean },
       ) => {
         const cfg = await carregarConfig(opts.workspace);
         if (!cfg) return;
@@ -43,6 +44,7 @@ export function registerRun(program: Command): void {
               ...(authorize ? { authorize } : {}),
               ...(repos ? { repos } : {}),
               ...(opts.dryRun ? { dryRun: true } : {}),
+              ...(opts.dryRun && opts.classify ? { classify: true } : {}),
               ...(opts.wait ? { wait: true } : {}),
             },
             { providers: criarProviders(cfg), signal: ac.signal },
