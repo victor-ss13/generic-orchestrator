@@ -298,3 +298,12 @@ orchestra lane status|release <claude|antigravity> # liberar pista manualmente
 orchestra resume <id>                              # reexecuta a partir do estágio salvo (após needs_user/blocked)
 ```
 Códigos de saída: 0 ok; 1 erro de uso/config; 2 tarefa `blocked`/`needs_user`; 3 falha interna.
+
+## 9. Pós-M7b: limites, critérios estritos e solution
+
+```jsonc
+"pipeline": { "maxIterations": 5, "strictAcceptanceCriteria": true },   // PASSED com [ ] em aberto = inconsistência (reprompt; persistindo, needs_user: acceptance_criteria_open)
+"limits":   { "maxPermissionDenialsPerIteration": 3 },                 // acima disso: needs_user: permission_denials, antes do próximo papel
+"repos": { "backend": { "shared": "...", "worktrees": { }, "solution": "App.sln" } }  // opcional; relativa à worktree; habilita dotnet build/test na allow-list
+```
+Allow-list do Claude por papel (gerada com o caminho de cada worktree da tarefa; ver `01` §6): `git -C <worktree> status|diff|log` (todos) e `dotnet build|test <solution>` (developer e tester). `PowerShell` é negado a todos. O handoff da pista do Claude traz a seção "Comandos permitidos" com as formas exatas.

@@ -44,6 +44,8 @@ export interface EntradasHandoff {
   iterRecentes?: { dev?: number; review?: number; test?: number };
   /** Repos lógicos da tarefa: só as worktrees deles entram em "Pastas permitidas". Padrão: todos. */
   repos?: string[];
+  /** Formas exatas dos comandos Bash permitidos (só pista do Claude); vira a seção "Comandos permitidos". */
+  comandos?: string[];
   /** Texto adicional ao fim (reprompt: o que estava errado na resposta anterior). */
   correcao?: string;
   /** Relatórios de iterações anteriores (podem ser omitidos se o orçamento apertar). */
@@ -76,6 +78,18 @@ export function saidaExigida(papel: PapelPipeline, iter: number, cfg: Pick<Resol
   }
 }
 
+/**
+ * Seção "Comandos permitidos": as formas exatas que a allow-list do papel cobre. Com `--permission-prompts none`,
+ * qualquer outra forma (cd, &&, pipe, outro caminho, PowerShell) é negada e conta para o disjuntor de permissões.
+ */
+export function secaoComandos(formas: string[] | undefined): string[] {
+  if (!formas || formas.length === 0) return [];
+  return [
+    'Comandos permitidos (somente a ferramenta Bash; a ferramenta PowerShell está bloqueada). Use EXATAMENTE estas formas, um comando por vez, sem cd, sem && ; ou pipes, sem trocar o caminho; qualquer outro comando será negado:',
+    ...formas.map((f) => `  - ${f}`),
+  ];
+}
+
 function linhaAutorizacoes(e: EntradasHandoff): string {
   if (e.autorizacoes.length === 0) return 'nenhuma';
   return e.autorizacoes.map((repo) => `${repo} → ${e.cfg.repos[repo]?.shared ?? '?'}: "autorizado pelo usuário na tarefa ${e.taskId}"`).join('; ');
@@ -106,6 +120,7 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
     `Autorizações: ${linhaAutorizacoes(e)}`,
     'Pastas proibidas: pasta(s) do sufixo oposto (não acessar, nem ler, listar ou buscar):',
     ...opostas.map((p) => `  - ${p}`),
+    ...secaoComandos(e.comandos),
   ].join('\n');
 
   const regras =

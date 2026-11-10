@@ -110,8 +110,8 @@ describe('hardening do Claude (deny por caminho)', () => {
   it('ferramentas negadas por papel: Reviewer e Planner sem escrita; Developer e Tester sem restrição', () => {
     expect(ferramentasNegadasDoPapel('reviewer')).toEqual(expect.arrayContaining(['Edit', 'Write']));
     expect(ferramentasNegadasDoPapel('planner')).toContain('Write');
-    expect(ferramentasNegadasDoPapel('developer')).toEqual([]);
-    expect(ferramentasNegadasDoPapel('tester')).toEqual([]);
+    expect(ferramentasNegadasDoPapel('developer')).toEqual(['PowerShell']);
+    expect(ferramentasNegadasDoPapel('tester')).toEqual(['PowerShell']);
   });
 
   it('JSON do --settings contém permissions.deny', () => {

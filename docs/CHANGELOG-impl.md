@@ -414,9 +414,31 @@ Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §11. Resumo: `done` (
 - **(19) `planoIndicaMigration`** dá falso positivo com negação no formato "Migration: não." (regex de negação não cobre `: não`, "não mudam/afeta"). Adquiriu `migrations:<repo>` sem necessidade.
 - **(20) `caminhosDoPlano`** conta "- Nenhum." como arquivo; contamina `arquivosPrevistos` e o aviso de sobreposição.
 - **(21) O orquestrador aceita `TEST STATUS: PASSED` mesmo com critérios `[ ]` em aberto no TEST REPORT.** Avaliar um aviso no `summary.md`.
-- **(22)** O Planner em modo plan não grava arquivo (escrita negada) e devolve o plano no texto; o orquestrador já lida com isso (`cortarPlano`), mas o texto do agente inclui um preâmbulo no plano. Nenhuma ação necessária.
+- **(nota)** O Planner em modo plan não grava arquivo (escrita negada) e devolve o plano no texto; o orquestrador já lida com isso (`cortarPlano`), mas o texto do agente inclui um preâmbulo no plano. Nenhuma ação necessária.
 - **(18)** Confirmada a necessidade: o diff coube na previsão, mas nada compara `git diff --name-only` com as seções 3 e 4 do plano.
 - **Operação:** o monitoramento de eventos com `cut` no fim do pipe reteve a saída em buffer e não alertou a tempo sobre as negações. Para execuções supervisionadas, usar `orchestra logs --follow` ou `grep --line-buffered` sem `cut` depois.
 - A tarefa terminou `done`, a pista voltou a `livre`, e a worktree continua suja com o resultado (D10: nova tarefa só depois de o autor commitar ou limpar).
 
 **Estado do repositório do orquestrador:** alterações não commitadas = código dos itens 1 e 2 do pré-M7b (allow-list e `permission_denials`), testes (388 verdes), docs (`CHANGELOG`, `04`, `RESUMO`). Commit "M7b: primeira execução real (pista Claude)" só após aprovação do autor.
+
+## Ajustes pós-M7b (offline + validação real mínima)
+
+Resposta às pendências (17), (19), (20), (21) e ao pedido de disjuntor. Zero chamadas reais no desenvolvimento; 3 chamadas reais só na validação da allow-list (abaixo).
+
+**Feito**
+- **Allow-list de Bash redesenhada** (`providers/hardening.ts`, `core/comandos.ts`): (a) a ferramenta `PowerShell` (nome exato visto em `permission_denials` e na ajuda da CLI) fica em `--disallowedTools` de TODOS os papéis; (b) regras de git com o caminho de cada worktree da tarefa fixado: `Bash(git -C <worktree> status|diff|log:*)`, somente leitura, nunca `git -C` genérico; (c) developer e tester: `Bash(dotnet build|test <solution absoluta>:*)`; a solution vem da nova chave opcional `repos.<r>.solution` (relativa à worktree, `.sln`/`.slnx`, sem `..`); sem ela o repo não ganha comandos dotnet; (d) a trava agora é uma LISTA BRANCA estrita: só `git [-C caminho] status|diff|log` e `dotnet build|test <solution>`, e recusa `dotnet ef`, escrita do git, `curl`/`wget`, `rm`/`del`, git genérico/`git -C` genérico e encadeamento (`; & | < > $` e crase); a trava olha o comando, não o caminho (um caminho com "rm" no nome não dispara); (e) o handoff ganhou a seção **"Comandos permitidos"** (pista do Claude) com as formas exatas, geradas junto com as regras (a mesma função), também no dry-run.
+- **Disjuntor de permissão** (`limits.maxPermissionDenialsPerIteration`, padrão 3): negações somadas numa iteração ACIMA do limite param a tarefa em `needs_user: permission_denials` antes do próximo papel, com evento `permission_circuit_breaker`, detalhe com as últimas negações, e motivo no `status` e no `summary.md`. A contagem é por iteração e por execução do pipeline (um `resume` recomeça do zero). Limite 0 = qualquer negação para.
+- **Defeito (19)**: `planoIndicaMigration` não trata mais "Migration: não." (nem "não mudam/afeta…") como positivo. O teste de tabela achou de quebra um defeito antigo no mesmo regex: o `\b` final não funcionava depois de letra acentuada ("não há", "será"); trocado por lookahead.
+- **Defeito (20)**: `caminhosDeLista`/`caminhosDoPlano` ignoram "Nenhum", "Nenhuma.", "N/A", "—", "não há…" (`ehMarcadorVazio`), com pontuação e negrito.
+- **Defeito (21)**: `pipeline.strictAcceptanceCriteria` (padrão `true`): `TEST STATUS: PASSED` com itens `[ ]` em aberto no TEST REPORT é inconsistência: um reprompt (pede verificar e marcar `[x]`, ou emitir FAILED) e, persistindo, `needs_user: acceptance_criteria_open`. `FAILED` com `[ ]` não é inconsistência.
+- Testes: 464 verdes (de 388); typecheck, lint e build limpos. Cobrem o settings gerado por papel (allow exato, deny intacto, PowerShell em `--disallowedTools`), o handoff coerente com o settings, a trava (tabela), o disjuntor (abaixo, no limite, soma entre papéis, `resume`, limite 0 configurável), os critérios estritos e as tabelas dos três defeitos.
+
+**Validação real da allow-list (3 chamadas, autorizadas; detalhes em `docs/probe-results/RESUMO.md` §12):** `git -C <worktree> status --porcelain`, `git -C <worktree> diff --stat` e `dotnet build <solution> --no-restore`, com o `--settings` gerado pelas funções do orquestrador: **0 negações** nas 3. A worktree ficou como estava (mesmo estado e HEAD).
+
+**Pendências (estado)**
+- (17) **Resolvida**: a allow-list redesenhada foi suficiente para os três comandos; falta ainda observá-la num pipeline completo (próxima execução real).
+- (22) Disjuntor de permissão: **feito**.
+- (23) A validação de allow-list não se aplica à pista do Antigravity: o `agy` não tem allow-list nem hardening efetivo (o scope guard é a única barreira ali). `comandosParaTarefa` devolve `undefined` para essa pista e o handoff dela não tem a seção "Comandos permitidos".
+- (24) **Política de EOL**: o agente gravou CRLF no arquivo de trabalho onde o HEAD tem LF (conversão do checkout no Windows, sem efeito no diff). Avaliar se o orquestrador deve avisar (por exemplo, no `summary.md`) quando o EOL do arquivo alterado difere do índice. Sem ação agora.
+- Riscos residuais da allow-list, para o M10: `git diff` aceita opções que gravam arquivo (`--output=`); `dotnet build/test` executa alvos definidos nos projetos (um Developer que edite um `.csproj` pode causar execução no build). O scope guard e a revisão do diff continuam sendo a barreira real.
+- (18) Comparar `git diff --name-only` com as seções 3 e 4 do plano: continua aberta.

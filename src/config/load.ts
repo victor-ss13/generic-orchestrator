@@ -25,6 +25,8 @@ export interface ResolvedRepo {
   name: string;
   shared: string;
   worktrees: Record<ProviderId, string>;
+  /** Solution .NET relativa à raiz de cada worktree (opcional). */
+  solution?: string;
 }
 
 /** Configuração efetiva: defaults + workspace, com caminhos absolutos. */
@@ -46,6 +48,7 @@ export interface ResolvedConfig {
   classifier: DefaultsConfig['classifier'];
   routing: DefaultsConfig['routing'];
   pipeline: DefaultsConfig['pipeline'];
+  limits: DefaultsConfig['limits'];
   timeouts: DefaultsConfig['timeouts'];
   quota: DefaultsConfig['quota'];
   retries: DefaultsConfig['retries'];
@@ -138,6 +141,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     },
   };
   const pipeline = mesclar(defaults.pipeline, ws.pipeline);
+  const limits = mesclar(defaults.limits, ws.limits);
   const timeouts = mesclar(defaults.timeouts, ws.timeouts);
   const quota = mesclar(defaults.quota, ws.quota);
   const retries = mesclar(defaults.retries, ws.retries);
@@ -174,6 +178,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
         claude: resolve(root, repo.worktrees.claude),
         antigravity: resolve(root, repo.worktrees.antigravity),
       },
+      ...(repo.solution ? { solution: repo.solution } : {}),
     };
   }
 
@@ -195,6 +200,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     classifier,
     routing,
     pipeline,
+    limits,
     timeouts,
     quota,
     retries,

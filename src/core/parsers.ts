@@ -106,6 +106,18 @@ export function campoDoBloco(bloco: string, nome: string): string | undefined {
   return partes.join('\n').trim();
 }
 
+/**
+ * "Nenhum", "Nenhuma.", "N/A", "—", "não há" e afins: itens que dizem que a lista é VAZIA, não caminhos.
+ * Ignora pontuação e negrito nas pontas ("**Nenhum.**").
+ */
+export function ehMarcadorVazio(item: string): boolean {
+  const limpo = item
+    .toLowerCase()
+    .replace(/[*_`]/g, '')
+    .replace(/^[\s.;:,!]+|[\s.;:,!]+$/g, '');
+  return /^(nenhum[a]?|n\/a|n\/d|na|none|nada|[-–—]+|n[ãa]o (h[áa]|se aplica|existe|haver[áa])( nenhum[a]?)?)$/.test(limpo);
+}
+
 /** Caminhos de uma lista (vírgula ou linha com marcador). Remove crase e anotações após " — ". */
 export function caminhosDeLista(valor: string): string[] {
   if (!valor) return [];
@@ -113,7 +125,7 @@ export function caminhosDeLista(valor: string): string[] {
     .split(/\r?\n|,/)
     .map((s) => s.trim().replace(/^[-*]\s*/, ''))
     .map((s) => s.split(' — ')[0]!.split(' - ')[0]!.replace(/`/g, '').trim())
-    .filter((s) => s.length > 0 && s.toLowerCase() !== 'nenhum' && s.toLowerCase() !== 'nenhuma');
+    .filter((s) => s.length > 0 && !ehMarcadorVazio(s));
   return [...new Set(itens)];
 }
 
@@ -223,8 +235,10 @@ export function planoIndicaMigration(secaoImpactoBd: string): boolean {
 
   const mencao = /migration|migra[çc][ãa]o|migra[çc][õo]es|add-migration|schema|esquema|tabela|coluna|alter table|create table|snapshot|dbcontext|[íi]ndice/;
   // Cada linha é avaliada: uma linha com menção sem negação já basta para exigir o lock.
+  // Negações: "nenhuma migration", "sem schema", "não há/requer/muda/afeta…" e o formato de rótulo
+  // "Migration: não." / "Migration — nenhuma" (negação logo depois de dois-pontos ou travessão).
   const negacao =
-    /\b(nenhum[a]?|sem|n[ãa]o (h[áa]|haver[áa]|ser[áa]|existe|existir[áa]|requer|exige|precisa|necessita|cria|criar[áa]|altera|alterar[áa]|envolve|se aplica)|dispensa|n\/a)\b/;
+    /\b(nenhum[a]?|sem|n[ãa]o (h[áa]|haver[áa]|ser[áa]|existe|existir[áa]|requer|exige|precisa|necessita|cria|criar[áa]|altera|alterar[áa]|envolve|se aplica|mud\w*|afet\w*|impact\w*|ger\w*|ocorre\w*)|dispensa|n\/a)(?![a-zà-ú])|[:–—]\s*(n[ãa]o|nenhum[a]?|n\/a)(?![a-zà-ú])/;
   for (const linha of texto.split('\n')) {
     const l = linha.trim();
     if (!mencao.test(l)) continue;
@@ -232,6 +246,17 @@ export function planoIndicaMigration(secaoImpactoBd: string): boolean {
     return true;
   }
   return false;
+}
+
+/**
+ * Critérios de aceite em aberto num relatório: itens de checklist `[ ]` (fora de bloco de código).
+ * Devolve o texto de cada um. `[x]` (verificado) não conta.
+ */
+export function criteriosEmAberto(texto: string): string[] {
+  return linhasForaDeCodigo(texto)
+    .map((l) => l.trim())
+    .filter((l) => /^(?:[-*+]\s*)?\[ \]/.test(l))
+    .map((l) => l.replace(/^(?:[-*+]\s*)?\[ \]\s*/, '').trim());
 }
 
 /** Texto do plano a partir da linha de título `# PLANO` (descarta preâmbulo de conversa do agente). */

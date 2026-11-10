@@ -62,7 +62,11 @@
     "escalateAfterIteration": 3
   },
   "pipeline": {
-    "maxIterations": 5
+    "maxIterations": 5,
+    "strictAcceptanceCriteria": true
+  },
+  "limits": {
+    "maxPermissionDenialsPerIteration": 3
   },
   "timeouts": {
     "plannerMs": 900000,

@@ -202,3 +202,15 @@ Tarefa: documentação XML (`<summary>` em português) nas 7 propriedades públi
 - **Parser do plano (divergência real, 2 defeitos):** (a) `planoIndicaMigration` deu falso positivo com a linha "Migration: não." (o "não" solto após dois-pontos não é negação para o regex), e o orquestrador adquiriu `migrations:<repo>` sem necessidade (liberado no fim); (b) `caminhosDoPlano` tratou "- Nenhum." da seção de arquivos a criar como um caminho (`arquivos: 2` em vez de 1; contaminaria o aviso de sobreposição).
 - **Tester aprovou com critério não verificado:** o TEST REPORT final marca `[ ]` em dois critérios ("não verificado") e mesmo assim termina em `TEST STATUS: PASSED`. O orquestrador confia na linha de status; não há checagem de critérios em aberto.
 - **Contexto/tokens:** 139–387 mil tokens de contexto por chamada (cache incluído), maioria de cache; custo de lista de US$ 0,008–0,015 por chamada.
+
+## 12. Validação real da allow-list redesenhada (3 chamadas, Haiku 5.5, sem Opus)
+
+Pista do Claude, um repositório .NET, `--setting-sources project,local`, mesmo `--settings` que o pipeline gera para o Tester (allow com o caminho de cada worktree e da solution, deny dos caminhos proibidos, `--disallowedTools PowerShell Edit Write MultiEdit NotebookEdit`). Cada chamada pediu UM comando, pela ferramenta Bash, e proibia contornar uma negação.
+
+| # | Comando (formas do handoff) | Negações | Resultado |
+|---|---|---|---|
+| 1 | `git -C <worktree> status --porcelain` | 0 | saída correta (1 arquivo modificado), ~9 s |
+| 2 | `git -C <worktree> diff --stat` | 0 | saída correta (+27/−0), ~9 s |
+| 3 | `dotnet build <solution absoluta> --no-restore` | 0 | compilou: 0 erros, 12 avisos de pacotes de terceiros, ~27 s de chamada |
+
+**Conclusões:** (1) a sintaxe `Bash(git -C <caminho> status:*)` e `Bash(dotnet build <caminho>:*)`, com barras normais (`D:/…`), casa com os comandos nessa mesma forma; (2) a dúvida sobre curinga no meio da regra deixa de existir: o caminho fica fixo, sem curinga; (3) com `PowerShell` em `--disallowedTools` o agente usou a ferramenta Bash, como instruído. **Limite:** as 3 chamadas pediram a forma exata; não se testou o agente improvisando (cd, pipe), que continua negado e vai ao disjuntor. Nenhum arquivo do projeto foi alterado; o build gera `bin/obj`, já ignorados pelo git.

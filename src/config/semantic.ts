@@ -48,6 +48,13 @@ export function checkSemantics(ws: WorkspaceConfig, ladder: LadderEntry[]): Conf
     }
     gerenciados.push({ path: shared, label: `${base}.shared` });
 
+    if (repo.solution !== undefined) {
+      const partes = repo.solution.split(/[\\/]+/);
+      if (/^([A-Za-z]:|[\\/])/.test(repo.solution) || partes.includes('..') || !/\.slnx?$/i.test(repo.solution)) {
+        add(`${base}.solution`, 'deve ser um caminho relativo à worktree (sem ".."), terminado em .sln ou .slnx');
+      }
+    }
+
     for (const provider of PROVIDERS) {
       const caminho = repo.worktrees[provider];
       const campo = `${base}.worktrees.${provider}`;

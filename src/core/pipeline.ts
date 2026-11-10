@@ -3,7 +3,8 @@ import { basename, join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import type { Provider, RunResult } from '../providers/provider.js';
-import { bashPermitidoDoPapel, ferramentasNegadasDoPapel } from '../providers/hardening.js';
+import { ferramentasNegadasDoPapel } from '../providers/hardening.js';
+import { comandosParaTarefa } from './comandos.js';
 import { gravarHandoff, HandoffGrandeDemais, montarHandoff, type PapelPipeline } from './handoff.js';
 import { adquirirLock, liberarLock } from './locks.js';
 import { calcularBackoffMs, calcularCooldown, formatarDuracao, preencherMensagem } from './cota.js';
@@ -16,6 +17,7 @@ import {
   parseFindings,
   parseStatus,
   planoIndicaMigration,
+  criteriosEmAberto,
   type DevReport,
 } from './parsers.js';
 import { proximoDegrau, resolverRota, rotaDeFallback, type Rota } from './router.js';
@@ -123,6 +125,9 @@ class Pipeline {
     readonly taskId: string,
     readonly deps: DepsPipeline,
   ) {}
+
+  /** Negações de permissão por iteração, nesta execução do pipeline (base do disjuntor). */
+  private readonly negacoesPorIteracao = new Map<number, number>();
 
   // ---------------------------------------------------------------- estado
 
@@ -285,6 +290,7 @@ class Pipeline {
     const rota = t.route!;
     const provider = this.deps.providers[rota.provider];
     const monitorados = planejarMonitoramento(this.cfg, rota.lane, t.authorizations ?? [], {});
+    const comandos = comandosParaTarefa(this.cfg, rota.lane, t.repos, papel);
     const dirs = monitorados.map((m) => m.dir);
     const timeoutMs = this.cfg.timeouts[`${papel}Ms` as const];
     const arquivos = new Set<string>();
@@ -350,7 +356,7 @@ class Pipeline {
         timeoutMs,
         negarCaminhos: this.negarCaminhos(t),
         ferramentasNegadas: ferramentasNegadasDoPapel(papel),
-        permitirComandos: bashPermitidoDoPapel(papel),
+        ...(comandos ? { permitirComandos: comandos.regras } : {}),
         rawDir: join(this.dirIter(iter), 'raw'),
         rawName: nomeRaw,
         ...(this.deps.signal ? { signal: this.deps.signal } : {}),
@@ -361,6 +367,7 @@ class Pipeline {
       const atual = await this.ler();
       // Negações de permissão da CLI (Claude): guardadas na tarefa (status e summary) e em events.jsonl.
       const negacoes = resultado.permissionDenials ?? [];
+      this.negacoesPorIteracao.set(iter, (this.negacoesPorIteracao.get(iter) ?? 0) + negacoes.length);
       t = await this.persistir({
         usage: { calls: (atual.usage?.calls ?? 0) + 1, costUsd: (atual.usage?.costUsd ?? 0) + (resultado.usage?.costUsd ?? 0) },
         ...(negacoes.length > 0
@@ -385,6 +392,25 @@ class Pipeline {
         if (a && d) for (const f of diffSnapshot(a, d).arquivos) arquivos.add(`${m.repo}:${f}`);
       }
       if (violacoes.length > 0) return { tipo: 'violacao', violacoes, resultado };
+
+      // Disjuntor de permissão: negações somadas na iteração acima do limite param a tarefa ANTES do próximo papel.
+      // A contagem é desta execução do pipeline (um `resume` recomeça do zero, senão travaria de novo na hora).
+      const somadas = this.negacoesPorIteracao.get(iter) ?? 0;
+      const limite = this.cfg.limits.maxPermissionDenialsPerIteration;
+      if (somadas > limite) {
+        const itens = ((await this.ler()).negacoes ?? []).filter((n) => n.iter === iter).slice(-5).map((n) => `${n.role}: ${n.tool} → ${n.alvo.split('\n')[0]!.slice(0, 80)}`);
+        await this.evento('permission_circuit_breaker', { role: papel, iter, somadas, limite });
+        return {
+          tipo: 'fim',
+          desfecho: {
+            status: 'needs_user',
+            motivo: 'permission_denials',
+            detalhe:
+              `${somadas} negação(ões) de permissão na iteração ${iter} (limite ${limite}); parei antes do próximo papel. ` +
+              `Últimas: ${itens.join(' | ')}. Revise a allow-list e a seção "Comandos permitidos" do handoff; depois: orchestra resume ${this.taskId}`,
+          },
+        };
+      }
 
       if (this.interrompido) return { tipo: 'interrompido' };
 
@@ -437,7 +463,9 @@ class Pipeline {
     papel: PapelPipeline;
     iter: number;
     montar: (correcao?: string) => string;
-    validar: (texto: string) => { ok: true; valor: V } | { ok: false; motivo: string };
+    validar: (texto: string) => { ok: true; valor: V } | { ok: false; motivo: string; correcao?: string };
+    /** Motivo do needs_user quando o reprompt não resolve (padrão: bad_output). */
+    motivoFinal?: string;
   }): Promise<PassoFormato<V>> {
     let correcao: string | undefined;
     let t = args.t;
@@ -465,7 +493,7 @@ class Pipeline {
         for (const a of c.arquivos) arquivos.add(a);
         const v = args.validar(c.resultado.text);
         if (v.ok) return { tipo: 'ok', valor: v.valor, texto: c.resultado.text, arquivos: [...arquivos], producao: [...arquivos].filter((a) => !ehArquivoDeTeste(a.slice(a.indexOf(':') + 1), this.cfg.testPathGlobs)) };
-        correcao = `${v.motivo}. Emita apenas o relatório no formato exigido, com a linha de status exata.`;
+        correcao = v.correcao ?? `${v.motivo}. Emita apenas o relatório no formato exigido, com a linha de status exata.`;
         await this.evento('reprompt', { role: args.papel, iter: args.iter, motivo: v.motivo });
         continue;
       }
@@ -473,7 +501,7 @@ class Pipeline {
     }
     return {
       tipo: 'fim',
-      desfecho: { status: 'needs_user', motivo: 'bad_output', detalhe: `a resposta do ${args.papel} continuou fora do formato após ${this.cfg.retries.badOutput} reprompt(s): ${correcao ?? ''}` },
+      desfecho: { status: 'needs_user', motivo: args.motivoFinal ?? 'bad_output', detalhe: `a resposta do ${args.papel} continuou fora do formato após ${this.cfg.retries.badOutput} reprompt(s): ${correcao ?? ''}` },
     };
   }
 
@@ -722,6 +750,7 @@ class Pipeline {
   // ---------------------------------------------------------------- etapas
 
   private handoffBase(t: Tarefa, papel: PapelPipeline, iter: number) {
+    const comandos = comandosParaTarefa(this.cfg, t.route!.lane, t.repos, papel);
     return {
       papel,
       iter,
@@ -731,6 +760,7 @@ class Pipeline {
       cfg: this.cfg,
       autorizacoes: t.authorizations ?? [],
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
+      ...(comandos ? { comandos: comandos.formas } : {}),
     };
   }
 
@@ -864,8 +894,24 @@ class Pipeline {
         montarHandoff({ ...this.handoffBase(t, 'tester', iter), plano, ...rel, ...(correcao ? { correcao } : {}) }).texto,
       validar: (texto) => {
         const s = parseStatus(texto, 'TEST');
-        return s.ok ? { ok: true, valor: s.valor as 'PASSED' | 'FAILED' } : { ok: false, motivo: s.detalhe };
+        if (!s.ok) return { ok: false, motivo: s.detalhe };
+        // strictAcceptanceCriteria: PASSED com critérios `[ ]` em aberto no TEST REPORT é inconsistência.
+        if (this.cfg.pipeline.strictAcceptanceCriteria && s.valor === 'PASSED') {
+          const abertos = criteriosEmAberto(desdeRotulo(texto, ROTULOS.testReport));
+          if (abertos.length > 0) {
+            return {
+              ok: false,
+              motivo: `TEST STATUS: PASSED com ${abertos.length} critério(s) de aceite em aberto ([ ])`,
+              correcao:
+                `Você emitiu TEST STATUS: PASSED, mas deixou ${abertos.length} critério(s) de aceite em aberto ([ ]): ${abertos.map((a) => a.slice(0, 100)).join(' | ')}. ` +
+                'Verifique cada um com os comandos permitidos e marque [x], ou, se não for possível verificar, emita TEST STATUS: FAILED explicando o bloqueio. ' +
+                'Emita apenas o TEST REPORT completo, com a linha de status exata.',
+            };
+          }
+        }
+        return { ok: true, valor: s.valor as 'PASSED' | 'FAILED' };
       },
+      motivoFinal: 'acceptance_criteria_open',
     });
     if (p.tipo === 'repetir') return undefined;
     if (p.tipo === 'fim') return p.desfecho;

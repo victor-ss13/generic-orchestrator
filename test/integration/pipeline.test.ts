@@ -124,7 +124,7 @@ describe('(a) aprovado de primeira', () => {
       expect(porPapel[papel]?.disallowed, papel).toEqual(expect.arrayContaining(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']));
     }
     expect(porPapel.developer?.mode).toBe('acceptEdits');
-    expect(porPapel.developer?.disallowed).toEqual([]);
+    expect(porPapel.developer?.disallowed).toEqual(['PowerShell']); // só a ferramenta Bash executa comandos
 
     // deny na forma que funcionou no M6: //c/caminho/** (sufixo oposto e checkouts sem sufixo não autorizados)
     const settings = JSON.parse(await readFile(porPapel.reviewer!.settings!, 'utf8')) as { permissions: { deny: string[] } };

@@ -52,7 +52,21 @@ const routingSchema = z
   })
   .strict();
 
-const pipelineSchema = z.object({ maxIterations: positivo }).strict();
+const pipelineSchema = z
+  .object({
+    maxIterations: positivo,
+    /** TEST STATUS: PASSED com critérios `[ ]` em aberto no TEST REPORT é inconsistência (reprompt e, persistindo, needs_user). */
+    strictAcceptanceCriteria: z.boolean(),
+  })
+  .strict();
+
+/** Limites de segurança operacional. */
+const limitsSchema = z
+  .object({
+    /** Disjuntor: negações de permissão somadas numa iteração acima disso param a tarefa (needs_user: permission_denials). */
+    maxPermissionDenialsPerIteration: z.number().int().min(0),
+  })
+  .strict();
 
 const timeoutsSchema = z
   .object({
@@ -118,6 +132,7 @@ export const defaultsSchema = z
     classifier: classifierSchema,
     routing: routingSchema,
     pipeline: pipelineSchema,
+    limits: limitsSchema,
     timeouts: timeoutsSchema,
     quota: quotaSchema,
     retries: retriesSchema,
@@ -139,6 +154,8 @@ const repoSchema = z
   .object({
     shared: texto,
     worktrees: z.object({ claude: texto, antigravity: texto }).strict(),
+    /** Solution .NET, relativa à raiz da worktree. Habilita `dotnet build/test <caminho absoluto>` na allow-list do Claude. */
+    solution: texto.optional(),
   })
   .strict();
 
@@ -183,6 +200,7 @@ export const workspaceSchema = z
       .extend({ floors: z.object({ needsSchemaChange: tier, crossRepo: tier }).partial().strict().optional() })
       .optional(),
     pipeline: pipelineSchema.partial().optional(),
+    limits: limitsSchema.partial().optional(),
     timeouts: timeoutsSchema.partial().optional(),
     quota: quotaSchema.partial().optional(),
     retries: retriesSchema.partial().optional(),
