@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { codigoDeSaida, executarRun, lerFlagsDeLimite, mensagemFinal, UsoInvalido } from '../../core/run.js';
+import { codigoDeSaida, executarRun, lerFlagsDeLimite, lerFlagValidacao, mensagemFinal, UsoInvalido } from '../../core/run.js';
 import { criarProviders } from '../../providers/index.js';
 import { carregarConfig } from '../carregar.js';
 
@@ -26,10 +26,11 @@ export function registerRun(program: Command): void {
     .option('--wait', 'espera a pista (ou o lock) ficar livre em vez de estacionar a tarefa')
     .option('--max-calls <n|ferramenta=n,...>', 'teto de chamadas reais neste run (ex.: 8 ou claude=8,antigravity=4); ao atingir, para com needs_user: call_cap')
     .option('--max-tier <n|pista=n,...>', 'teto de tier neste run (ex.: 2 ou claude=2,antigravity=1); acima dele, para com needs_user: tier_ceiling')
+    .option('--validation <modo>', 'modo de validação: build-only (nega dotnet test na pista Claude; só recomendação no agy) ou full (padrão)')
     .action(
       async (
         descricao: string,
-        opts: { workspace?: string; tier?: string; authorize?: string; repos?: string; dryRun?: boolean; classify?: boolean; wait?: boolean; maxCalls?: string; maxTier?: string },
+        opts: { workspace?: string; tier?: string; authorize?: string; repos?: string; dryRun?: boolean; classify?: boolean; wait?: boolean; maxCalls?: string; maxTier?: string; validation?: string },
       ) => {
         const cfg = await carregarConfig(opts.workspace);
         if (!cfg) return;
@@ -49,6 +50,7 @@ export function registerRun(program: Command): void {
               ...(opts.dryRun && opts.classify ? { classify: true } : {}),
               ...(opts.wait ? { wait: true } : {}),
               ...lerFlagsDeLimite(opts.maxCalls, opts.maxTier),
+              ...(opts.validation !== undefined ? { validacao: lerFlagValidacao(opts.validation)! } : {}),
             },
             { providers: criarProviders(cfg), signal: ac.signal },
           );

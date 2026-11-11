@@ -1,3 +1,4 @@
+import type { ModoValidacao } from './validacao.js';
 import { randomBytes } from 'node:crypto';
 import { appendFile, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -109,6 +110,8 @@ export interface Tarefa {
   chamadasReais?: { claude: number; antigravity: number };
   /** Limites deste run vindos das flags (`--max-calls`, `--max-tier`); valem junto com os da config (vence o mais restritivo). */
   limitesRun?: { maxCalls?: { claude?: number | undefined; antigravity?: number | undefined }; maxTier?: { claude?: number | undefined; antigravity?: number | undefined } };
+  /** Modo de validação do run (`--validation`); ausente = `full`. Persistido: o `resume` o preserva. */
+  validacao?: ModoValidacao;
   /** Última falha de cada papel e quantas vezes seguidas se repetiu pelo mesmo motivo (quebra-loop). */
   falhasConsecutivas?: Partial<Record<'tester' | 'reviewer', { assinatura: string[][]; n: number; iter: number }>>;
 }

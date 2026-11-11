@@ -58,6 +58,7 @@ export function montarResumo(args: {
     );
   }
   out.push(`- Iteração: ${t.iteration ?? '-'}; último status — review: ${t.lastStatus?.review ?? '-'}, test: ${t.lastStatus?.test ?? '-'}`);
+  if (t.validacao) out.push(`- Validação: ${t.validacao}${t.validacao === 'build-only' ? ' (dotnet test negado na pista Claude; só recomendação na pista do Antigravity)' : ''}`);
   out.push(`- Uso: ${t.usage?.calls ?? 0} chamada(s); custo de lista informado pelas CLIs: US$ ${(t.usage?.costUsd ?? 0).toFixed(4)} (não é o consumo do plano)`);
   const reais = t.chamadasReais;
   if (reais) {

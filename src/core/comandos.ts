@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import { comandosDoPapel, type ComandosDoPapel, type PapelClaude } from '../providers/hardening.js';
+import type { ModoValidacao } from './validacao.js';
 
 /**
  * Comandos Bash permitidos a um papel numa tarefa: regras do `--settings` e formas exatas do handoff,
@@ -16,14 +17,20 @@ export function comandosParaTarefa(
   lane: ProviderId,
   repos: string[] | undefined,
   papel: PapelClaude,
+  validacao?: ModoValidacao,
 ): ComandosDoPapel | undefined {
   if (lane !== 'claude') return undefined;
   const todos = Object.values(cfg.repos);
   const envolvidos = repos && repos.length > 0 ? todos.filter((r) => repos.includes(r.name)) : todos;
-  return comandosDoPapel(papel, {
+  const c = comandosDoPapel(papel, {
     worktrees: envolvidos.map((r) => r.worktrees[lane]),
     solucoes: envolvidos.filter((r) => r.solution).map((r) => resolve(r.worktrees[lane], r.solution!)),
   });
+  // build-only: `dotnet test` sai da allow-list (regras do --settings) E das formas do handoff, geradas juntas.
+  if (validacao === 'build-only') {
+    return { regras: c.regras.filter((r) => !r.startsWith('Bash(dotnet test ')), formas: c.formas.filter((f) => !f.startsWith('dotnet test ')) };
+  }
+  return c;
 }
 
 /**
@@ -53,6 +60,7 @@ export function comandosDoTesterParaTarefa(
   cfg: Pick<ResolvedConfig, 'repos'>,
   lane: ProviderId,
   repos: string[] | undefined,
+  validacao?: ModoValidacao,
 ): string[] | undefined {
-  return comandosParaTarefa(cfg, lane, repos, 'tester')?.formas ?? comandosRecomendadosParaTarefa(cfg, lane, repos, 'tester');
+  return comandosParaTarefa(cfg, lane, repos, 'tester', validacao)?.formas ?? comandosRecomendadosParaTarefa(cfg, lane, repos, 'tester');
 }

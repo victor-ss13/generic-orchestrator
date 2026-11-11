@@ -4,6 +4,7 @@ import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import { ROTULOS } from './rotulos.js';
 import { pastaTarefa } from './state.js';
+import type { ModoValidacao } from './validacao.js';
 
 export type PapelPipeline = 'planner' | 'developer' | 'reviewer' | 'tester';
 
@@ -50,6 +51,8 @@ export interface EntradasHandoff {
   comandosRecomendados?: string[];
   /** Só no Planner: comandos que o Tester terá nesta pista (permitidos ou recomendados); vira a regra dos critérios verificáveis. */
   comandosDoTester?: string[];
+  /** Modo de validação do run; `build-only` gera a seção de restrição em todos os papéis. */
+  validacao?: ModoValidacao;
   /** Texto adicional ao fim (reprompt: o que estava errado na resposta anterior). */
   correcao?: string;
   /** Relatórios de iterações anteriores (podem ser omitidos se o orçamento apertar). */
@@ -120,6 +123,40 @@ export function secaoCriteriosVerificaveis(formas: string[] | undefined): string
   ];
 }
 
+/**
+ * Seção "Validação (build-only)": derivada do MODO do run (não do texto da tarefa). Na pista do Claude a restrição é
+ * imposta por permissão (`dotnet test` negado ao Developer e ao Tester); na do Antigravity é só recomendação (o `agy`
+ * não tem allow-list; pendência 23). Nada para `full`/ausente.
+ */
+export function secaoValidacao(modo: ModoValidacao | undefined, lane: ProviderId, papel: PapelPipeline): string[] {
+  if (modo !== 'build-only') return [];
+  const base =
+    lane === 'claude'
+      ? 'Validação (build-only): nesta execução a validação é SOMENTE `dotnet build` da solution; `dotnet test` está negado a todos os papéis e qualquer tentativa será negada e contará para o disjuntor de permissões. Não execute a suíte de testes.'
+      : 'Validação (build-only, recomendação NÃO imposta por permissão: o agy não tem allow-list): valide SOMENTE com `dotnet build` da solution; NÃO execute `dotnet test` nem a suíte de testes.';
+  const linhas = [base];
+  if (papel === 'planner') {
+    linhas.push(
+      'Critérios de aceite (build-only): na seção 8 do PLANO escreva SOMENTE critérios verificáveis por `dotnet build` e por `git status --porcelain`, `git diff --stat` e `git log --oneline -5`; nenhum critério pode exigir `dotnet test`, testes passando ou a suíte completa (isso vai para "Riscos" ou "Fora de escopo").',
+      'Estratégia de testes (seção 9, build-only): o Tester só roda `dotnet build` e os comandos de git de leitura; não planeje `dotnet test`.',
+    );
+  }
+  return linhas;
+}
+
+/**
+ * Regra do Tester: cada critério do PLANO é avaliado exatamente como está escrito. Um critério "sem falha atribuível
+ * aos arquivos alterados" não é reprovado por falhas em outros módulos quando `git diff --stat` mostra que só os
+ * arquivos-alvo mudaram; o Tester cita a evidência. Não relaxa nada: item realmente em aberto continua `[ ]` e reprova.
+ */
+export function secaoRegraLiteral(): string[] {
+  return [
+    'Regra dos critérios de aceite: avalie CADA critério do PLANO exatamente como está escrito, sem endurecer nem afrouxar a redação. ' +
+      'Um critério do tipo "sem falha atribuível aos arquivos alterados" NÃO é reprovado por falhas em outros módulos quando `git diff --stat` mostra que só os arquivos-alvo do plano mudaram: marque `[x]` e CITE a evidência (a saída do `git diff --stat` e o nome do teste que falhou em outros módulos). ' +
+      'Se o critério exige mais do que isso (por exemplo "todos os testes passam") e não foi atendido, ele continua `[ ]` (em aberto) e o resultado é FAILED. Cada `[x]` deve trazer a evidência verificada.',
+  ];
+}
+
 function linhaAutorizacoes(e: EntradasHandoff): string {
   if (e.autorizacoes.length === 0) return 'nenhuma';
   return e.autorizacoes.map((repo) => `${repo} → ${e.cfg.repos[repo]?.shared ?? '?'}: "autorizado pelo usuário na tarefa ${e.taskId}"`).join('; ');
@@ -152,7 +189,9 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
     ...opostas.map((p) => `  - ${p}`),
     ...secaoComandos(e.comandos),
     ...secaoComandosRecomendados(e.comandosRecomendados),
+    ...secaoValidacao(e.validacao, e.lane, e.papel),
     ...(e.papel === 'planner' ? secaoCriteriosVerificaveis(e.comandosDoTester) : []),
+    ...(e.papel === 'tester' ? secaoRegraLiteral() : []),
   ].join('\n');
 
   const regras =

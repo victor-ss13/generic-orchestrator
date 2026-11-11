@@ -410,7 +410,7 @@ class Pipeline {
     const rota = t.route!;
     const provider = this.deps.providers[rota.provider];
     let monitorados = planejarMonitoramento(this.cfg, rota.lane, t.authorizations ?? [], {});
-    const comandos = comandosParaTarefa(this.cfg, rota.lane, t.repos, papel);
+    const comandos = comandosParaTarefa(this.cfg, rota.lane, t.repos, papel, t.validacao);
     let dirs = monitorados.map((m) => m.dir);
     const timeoutMs = this.cfg.timeouts[`${papel}Ms` as const];
     const arquivos = new Set<string>();
@@ -915,7 +915,7 @@ class Pipeline {
   // ---------------------------------------------------------------- etapas
 
   private handoffBase(t: Tarefa, papel: PapelPipeline, iter: number) {
-    const comandos = comandosParaTarefa(this.cfg, t.route!.lane, t.repos, papel);
+    const comandos = comandosParaTarefa(this.cfg, t.route!.lane, t.repos, papel, t.validacao);
     const recomendados = comandosRecomendadosParaTarefa(this.cfg, t.route!.lane, t.repos, papel);
     return {
       papel,
@@ -928,7 +928,8 @@ class Pipeline {
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
       ...(comandos ? { comandos: comandos.formas } : {}),
       ...(recomendados ? { comandosRecomendados: recomendados } : {}),
-      ...(papel === 'planner' ? { comandosDoTester: comandosDoTesterParaTarefa(this.cfg, t.route!.lane, t.repos) ?? [] } : {}),
+      ...(t.validacao ? { validacao: t.validacao } : {}),
+      ...(papel === 'planner' ? { comandosDoTester: comandosDoTesterParaTarefa(this.cfg, t.route!.lane, t.repos, t.validacao) ?? [] } : {}),
     };
   }
 
@@ -947,7 +948,7 @@ class Pipeline {
           // Critérios não verificáveis com os comandos do Tester (BOM/bytes/encoding...): reprompt ao Planner.
           const ruins = criteriosNaoVerificaveis(r.secoes.criteriosAceite ?? '', this.cfg.pipeline.unverifiableCriteriaPatterns);
           if (ruins.length > 0) {
-            const comandosTester = comandosDoTesterParaTarefa(this.cfg, t.route!.lane, t.repos) ?? [];
+            const comandosTester = comandosDoTesterParaTarefa(this.cfg, t.route!.lane, t.repos, t.validacao) ?? [];
             return {
               ok: false,
               codigoFinal: 'unverifiable_criteria',

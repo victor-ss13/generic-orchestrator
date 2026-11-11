@@ -560,3 +560,19 @@ Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §15. Execução paral
 - (37) O Tester não aplica literalmente o critério "atribuível a este arquivo": marca `[ ]` por falhas gerais de outros módulos.
 - (38) Defeito do monitor ao vivo (da sessão do operador, não do orquestrador): o filtro de eventos não emitiu nenhuma notificação; o acompanhamento foi pelo disco.
 - Reconfirmado: qualidade do Flash (exemplos genéricos inventados nos `<summary>`); revisão humana necessária.
+
+## M10a-2 (bloco A) — validação build-only, regra literal de critérios e migration (offline, CLIs falsas, zero cota)
+
+Corrige as pendências 34, 35, 36 e 37 do bloco B. Zero chamadas reais. Testes novos: `test/unit/m10a2-units.test.ts` (28) e `test/integration/m10a2.test.ts` (13); no código anterior 25 dos 41 falham (os 16 que passam são controles e casos positivos).
+
+**Feito**
+- **A-1 (34, 36) modo de validação imposto por código:** flag `--validation build-only|full` em `run` e `queue add` (padrão `full`, comportamento anterior intacto; valor inválido ⇒ exit 1). Gravado em `task.json` (`validacao`), preservado no `resume`, mostrado no `summary.md`. Em `build-only`, na pista Claude, `dotnet test` sai da allow-list efetiva do Developer e do Tester (regras do `--settings` e formas do handoff saem da mesma função); todos os handoffs trazem a seção "Validação (build-only)" (derivada do modo, não do texto da tarefa, também no dry-run); o Planner recebe a regra de que critérios (seção 8) e estratégia de testes (seção 9) só podem usar `dotnet build` e `git status|diff --stat|log`. Na pista do Antigravity vira recomendação no handoff ("não imposta por permissão"); a limitação segue na pendência 23. Sem chave nova de config (o modo é por run): `defaults.json` e o exemplo não mudam.
+- **A-2 (37) regra literal de critérios (handoff do Tester):** cada critério é avaliado exatamente como escrito; "sem falha atribuível aos arquivos alterados" não reprova por falhas em outros módulos quando `git diff --stat` mostra que só os alvos mudaram, e o Tester cita a evidência; critério mais amplo ("todos os testes passam") não atendido continua `[ ]` e FAILED. `strictAcceptanceCriteria` intacto; nenhuma categoria "não verificável por ambiente".
+- **A-3 (35) falso positivo de migration:** a negação ganhou a forma de pergunta/resposta (`? Não`, `? Nenhuma`): "Migration necessária? Não.", "Requer migration? não" deixam de indicar migration (e de adquirir `migrations:<repo>`); "Migration necessária? Sim", "Será necessária uma migration" e negações com ressalva ("Não, mas criar índice") continuam positivas. Reproduzido antes da correção com a frase real do plano do bloco B (3 dos 6 casos negativos davam `true`).
+
+**Decisões**
+- O modo não é inferido do texto livre (o Planner ignorou a frase no bloco B); só a flag define.
+- `build-only` não bloqueia o Planner/Reviewer (já não têm dotnet); atua em Developer e Tester.
+- A regra literal é texto de handoff, sem mudança no parser do TEST REPORT (o rigor de `[ ]` continua do orquestrador).
+
+**Pendências (estado)** 34, 35, 36, 37: tratadas neste bloco; 38 (monitor da sessão, não é do orquestrador) fora de escopo. As demais ficam para o M10b: 30 (ampliada, ligada à 12), 12, 18, 26, 29, 13, 25, 10, 23, 28, 5.

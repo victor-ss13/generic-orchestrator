@@ -123,6 +123,8 @@ Aceite: testes com CLIs falsas simulando cota no meio do pipeline e cooldown exp
 ## M10 — Acabamento e opcionais
 
 > **M10a (bloco A, offline)** feito: quebra-loop por motivo repetido, teto de tier, teto de chamadas reais e regra dos critérios verificáveis no Planner (ver `02` §10 e CHANGELOG). O restante (pendências 26, 29, 13, 25, 30, 10, 23, 28, 5) fica para o M10b.
+>
+> **M10a-2 (bloco A, offline)** feito: `--validation build-only` imposto por código na pista Claude (pendências 34 e 36), regra literal de critérios no Tester (37) e correção do falso positivo de migration "Migration necessária? Não." (35). Ver CHANGELOG-impl.md.
 
 - README raiz (instalação, `init`, exemplo de uso), `docs/guia-de-uso.md` (operacional, curto).
 - Opcional: `--carry-patch` no fallback (ver `01` §8); `roleTierDelta` por papel; relaxar `sharedRequiresAuthorization` para leitura;

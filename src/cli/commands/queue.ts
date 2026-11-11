@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { lerFlagsDeLimite, UsoInvalido } from '../../core/run.js';
+import { lerFlagsDeLimite, lerFlagValidacao, UsoInvalido } from '../../core/run.js';
 import { adicionarNaFila, cancelarTarefa, pedirParada, Scheduler } from '../../core/scheduler.js';
 import { linhasFila } from '../../core/visao.js';
 import { criarProviders } from '../../providers/index.js';
@@ -23,7 +23,8 @@ export function registerQueue(program: Command): void {
     .option('--repos <repos>', 'repos lógicos envolvidos (sobrescreve a classificação), separados por vírgula')
     .option('--max-calls <n|ferramenta=n,...>', 'teto de chamadas reais desta tarefa (ex.: 8 ou claude=8,antigravity=4)')
     .option('--max-tier <n|pista=n,...>', 'teto de tier desta tarefa (ex.: 2 ou claude=2,antigravity=1)')
-    .action(async (descricao: string, opts: Base & { tier?: string; authorize?: string; repos?: string; maxCalls?: string; maxTier?: string }) => {
+    .option('--validation <modo>', 'modo de validação desta tarefa: build-only ou full (padrão)')
+    .action(async (descricao: string, opts: Base & { tier?: string; authorize?: string; repos?: string; maxCalls?: string; maxTier?: string; validation?: string }) => {
       const cfg = await carregarConfig(opts.workspace);
       if (!cfg) return;
       try {
@@ -35,6 +36,7 @@ export function registerQueue(program: Command): void {
           ...(authorize ? { authorize } : {}),
           ...(repos ? { repos } : {}),
           ...lerFlagsDeLimite(opts.maxCalls, opts.maxTier),
+          ...(opts.validation !== undefined ? { validacao: lerFlagValidacao(opts.validation)! } : {}),
         });
         process.stdout.write(`Tarefa ${t.id} adicionada à fila. Rode "orchestra queue start" para despachar.\n`);
       } catch (e) {

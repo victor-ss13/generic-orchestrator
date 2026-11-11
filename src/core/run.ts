@@ -7,6 +7,7 @@ import { adquirirPistaDaTarefa, encerrarTarefa, executarPipeline, rotaParaTarefa
 import { recuperarInterrompidas } from './recovery.js';
 import { parseLimitePorFerramenta, type LimitesRun, type PorFerramenta } from './limites.js';
 import { resolverRota } from './router.js';
+import { MODOS_VALIDACAO, type ModoValidacao } from './validacao.js';
 import {
   atualizarTarefa,
   criarTarefa,
@@ -40,6 +41,20 @@ export interface OpcoesRun {
   maxCalls?: PorFerramenta;
   /** Teto de tier neste run, por pista (vale junto com routing.maxTierByLane; vence o mais restritivo). */
   maxTier?: PorFerramenta;
+  /** Modo de validação (`--validation`); ausente = `full` (comportamento anterior). */
+  validacao?: ModoValidacao;
+}
+
+/** Texto da flag `--validation` em modo; UsoInvalido (exit 1) se não for `build-only` nem `full`. */
+export function lerFlagValidacao(valor: string | undefined): ModoValidacao | undefined {
+  if (valor === undefined) return undefined;
+  if ((MODOS_VALIDACAO as readonly string[]).includes(valor)) return valor as ModoValidacao;
+  throw new UsoInvalido(`--validation: valor inválido "${valor}" (use ${MODOS_VALIDACAO.join(' ou ')})`);
+}
+
+/** Modo de validação gravado na tarefa (ausente = `full`). */
+export function validacaoDoRun(o: Pick<OpcoesRun, 'validacao'>): { validacao?: ModoValidacao } {
+  return o.validacao ? { validacao: o.validacao } : {};
 }
 
 /** Texto das flags (`8` ou `claude=8,antigravity=4`) em limites por ferramenta; Error de uso em português se inválido. */
@@ -123,7 +138,7 @@ const PAPEIS: PapelPipeline[] = ['planner', 'developer', 'reviewer', 'tester'];
 async function executarDryRun(cfg: ResolvedConfig, t: Tarefa): Promise<Tarefa> {
   const marcador = '(será produzido pelo Planner durante a execução real; este é um dry-run)';
   for (const papel of PAPEIS) {
-    const comandos = comandosParaTarefa(cfg, t.route!.lane, t.repos, papel);
+    const comandos = comandosParaTarefa(cfg, t.route!.lane, t.repos, papel, t.validacao);
     const recomendados = comandosRecomendadosParaTarefa(cfg, t.route!.lane, t.repos, papel);
     const h = montarHandoff({
       papel,
@@ -136,7 +151,8 @@ async function executarDryRun(cfg: ResolvedConfig, t: Tarefa): Promise<Tarefa> {
       ...(t.repos && t.repos.length > 0 ? { repos: t.repos } : {}),
       ...(comandos ? { comandos: comandos.formas } : {}),
       ...(recomendados ? { comandosRecomendados: recomendados } : {}),
-      ...(papel === 'planner' ? { comandosDoTester: comandosDoTesterParaTarefa(cfg, t.route!.lane, t.repos) ?? [] } : { plano: marcador }),
+      ...(t.validacao ? { validacao: t.validacao } : {}),
+      ...(papel === 'planner' ? { comandosDoTester: comandosDoTesterParaTarefa(cfg, t.route!.lane, t.repos, t.validacao) ?? [] } : { plano: marcador }),
       recentes: {},
     });
     const caminho = await gravarHandoff(cfg.stateDir, t.id, 1, papel, h.texto);
@@ -159,6 +175,7 @@ export async function executarRun(cfg: ResolvedConfig, opts: OpcoesRun, deps: De
     dryRun: opts.dryRun === true,
     wait: opts.wait === true,
     ...limitesDoRun(opts),
+    ...validacaoDoRun(opts),
     ...(opts.repos && opts.repos.length > 0 ? { repos: [...new Set(opts.repos)], reposOrigem: 'usuario' as const } : {}),
   });
   if (opts.dryRun) {

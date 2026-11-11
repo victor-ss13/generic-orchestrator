@@ -236,9 +236,10 @@ export function planoIndicaMigration(secaoImpactoBd: string): boolean {
   const mencao = /migration|migra[çc][ãa]o|migra[çc][õo]es|add-migration|schema|esquema|tabela|coluna|alter table|create table|snapshot|dbcontext|[íi]ndice/;
   // Cada linha é avaliada: uma linha com menção sem negação já basta para exigir o lock.
   // Negações: "nenhuma migration", "sem schema", "não há/requer/muda/afeta…" e o formato de rótulo
-  // "Migration: não." / "Migration — nenhuma" (negação logo depois de dois-pontos ou travessão).
+  // "Migration: não." / "Migration — nenhuma" e a pergunta "Migration necessária? Não." (negação logo depois de
+  // dois-pontos, interrogação ou travessão).
   const negacao =
-    /\b(nenhum[a]?|sem|n[ãa]o (h[áa]|haver[áa]|ser[áa]|existe|existir[áa]|requer|exige|precisa|necessita|cria|criar[áa]|altera|alterar[áa]|envolve|se aplica|mud\w*|afet\w*|impact\w*|ger\w*|ocorre\w*)|dispensa|n\/a)(?![a-zà-ú])|[:–—]\s*(n[ãa]o|nenhum[a]?|n\/a)(?![a-zà-ú])/;
+    /\b(nenhum[a]?|sem|n[ãa]o (h[áa]|haver[áa]|ser[áa]|existe|existir[áa]|requer|exige|precisa|necessita|cria|criar[áa]|altera|alterar[áa]|envolve|se aplica|mud\w*|afet\w*|impact\w*|ger\w*|ocorre\w*)|dispensa|n\/a)(?![a-zà-ú])|[:?–—]\s*(n[ãa]o|nenhum[a]?|n\/a)(?![a-zà-ú])/;
   for (const linha of texto.split('\n')) {
     const l = linha.trim();
     if (!mencao.test(l)) continue;
