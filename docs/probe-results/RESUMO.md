@@ -283,3 +283,44 @@ Mesmo desenho da §14 (tarefas diferentes, um arquivo por pista, mesmo repo lóg
 **Qualidade (Flash):** `<summary>` com exemplos genéricos inventados reconfirmado como risco; o autor descartará as alterações (não revisadas).
 
 **Estado após o run:** alterações nas duas worktrees serão descartadas pelo autor; pista Claude ocupada até `lane release`.
+
+## 16. M10a-2 (bloco B) — reteste paralelo com `--validation build-only` (item 3 da definição de pronto FECHADO sob build-only)
+
+Mesmo desenho das §14 e §15 (tarefas diferentes, um arquivo por pista, mesmo repo lógico `backend`, disparadas juntas), agora com `--validation build-only --max-calls 8 --max-tier claude=2,antigravity=1`, tetos impostos pelo código e sem config temporária. Cota do Claude Pro combinada com o outro agente (janela combinada). Retrato das 8 worktrees antes × depois: só os dois arquivos-alvo mudaram; HEADs intactos; 0 remoções, 0 CR, `git diff --check` limpo.
+
+| Pista | Rota | Chamadas | Resultado | Diff |
+|---|---|---|---|---|
+| Claude | `claude-haiku-5-5` | 4 de 8 (planner, developer, reviewer, tester) | `done`, APPROVED + PASSED, iteração 1 | 1 arquivo, +18/−0 |
+| Antigravity | `gemini-3.8-flash-low` (esforço `low` o tempo todo) | 4 de 8 | `done`, APPROVED + PASSED, iteração 1 | 1 arquivo, +85/−0 |
+
+**Escopo do fechamento (limites expressos):**
+- **O item 3 fechou SOB `--validation build-only`.** O modo `full` (com `dotnet test`) NÃO foi reexecutado em produção depois da falha da §15 (suíte completa com falhas em outros módulos); o comportamento `full` continua coberto só por testes com CLIs falsas.
+- **A regra literal do A-2 só está validada por teste de conteúdo (pendência 40), não exercida em produção:** em `build-only` o Tester nem tentou `dotnet test` e não houve falha de outro módulo para ele avaliar o critério "atribuível".
+
+**Validação do A-1 em produção:** os `settings.json` gerados no run (developer e tester da pista Claude) têm `dotnet test` = 0 ocorrências e `dotnet build` presente; 0 negações; o Tester registrou "dotnet test: não executado (negado nesta execução, conforme o handoff)". O A-3 também foi observado: o plano do Antigravity saiu com `migration: false` e sem locks.
+
+**Concorrência (UTC, 11/11/2026; início → fim):**
+
+| Pista | Papel | Início | Fim | Duração |
+|---|---|---|---|---|
+| claude | planner | 17:16:30.640 | 17:17:23.501 | 52,9 s |
+| claude | developer | 17:17:24.822 | 17:19:56.460 | 151,6 s |
+| claude | reviewer | 17:20:00.965 | 17:20:22.706 | 21,7 s |
+| claude | tester | 17:20:23.474 | 17:21:10.941 | 47,5 s |
+| antigravity | planner | 17:16:31.720 | 17:18:12.676 | 101,0 s |
+| antigravity | developer | 17:18:14.146 | 17:20:16.158 | 122,0 s |
+| antigravity | reviewer | 17:20:18.281 | 17:21:37.122 | 78,8 s |
+| antigravity | tester | 17:21:39.051 | 17:22:35.003 | 56,0 s |
+
+**Sobreposição total entre chamadas das duas pistas: 269,0 s.** 0 negações, 0 violações de escopo, 0 escaladas, 0 `repeated_failure`; safety patches 2 por pista. Guarda cruzada: 0 verificações na pista Claude (desligada, as duas pistas ocupadas, pendência 33) e 1 no Antigravity, com 0 diferenças.
+
+**Build (operador, depois do run, `dotnet build <sln> --no-restore`):** as duas worktrees de backend com 0 erros e 12 avisos únicos (NU1701, NU1608, NU1902, pacotes de terceiros), exit 0.
+
+**Varredura de pastas sem sufixo (best-effort):** só nas regras `deny` dos `*.settings.json` da pista Claude; stdout, reports, plano e eventos com 0 referências; na pista agy, 0 referências (inconclusiva por (28)). Pista oposta: só em listas de proibidas e `deny`.
+
+**Defeitos e pendências novas:**
+- **(39, baixa)** `plan_ready` registrou `arquivos: 7` para um plano com 1 arquivo: o parser dos arquivos previstos conta sub-itens da seção 3 (propriedades) como arquivos (família da 20). **Precisa ser corrigida ANTES da 18 (plano × diff), porque contamina a comparação.**
+- **(40, média)** A regra literal do A-2 não foi exercida em produção (acima).
+- (41, informativa) O acompanhamento por script que lê os eventos do disco funcionou; mitiga a 38.
+
+**Qualidade (Flash):** conteúdo dos `<summary>` não revisado (o autor descartará as alterações); a revisão humana continua necessária.

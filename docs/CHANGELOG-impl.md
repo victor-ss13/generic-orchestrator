@@ -576,3 +576,20 @@ Corrige as pendências 34, 35, 36 e 37 do bloco B. Zero chamadas reais. Testes n
 - A regra literal é texto de handoff, sem mudança no parser do TEST REPORT (o rigor de `[ ]` continua do orquestrador).
 
 **Pendências (estado)** 34, 35, 36, 37: tratadas neste bloco; 38 (monitor da sessão, não é do orquestrador) fora de escopo. As demais ficam para o M10b: 30 (ampliada, ligada à 12), 12, 18, 26, 29, 13, 25, 10, 23, 28, 5.
+
+## M10a-2 (bloco B) — reteste paralelo com validação build-only (fecha o item 3, sob build-only)
+
+Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §16. Execução paralela real com `--validation build-only --max-calls 8 --max-tier claude=2,antigravity=1`.
+
+**Resultado:** as DUAS pistas `done` (APPROVED + PASSED) na iteração 1, 4 chamadas cada (teto 8), Claude `claude-haiku-5-5` (+18/−0, 1 arquivo) e Antigravity `gemini-3.8-flash-low` (+85/−0, 1 arquivo). 0 negações, 0 violações, 0 escaladas; sobreposição total de 269,0 s; retrato das 8 worktrees antes × depois: só os dois alvos mudaram; build das duas worktrees com 0 erros e 12 avisos.
+
+**Escopo do fechamento (expresso):**
+- **O item 3 da definição de pronto fechou SOB `--validation build-only`.** O modo `full` (com `dotnet test`) NÃO foi reexecutado em produção depois da falha anterior (suíte completa com falhas em outros módulos).
+- **A regra literal do A-2 só está validada por teste de conteúdo (pendência 40), não exercida em produção:** em `build-only` o Tester não tentou `dotnet test` nem encontrou falha de outro módulo.
+- A-1 validado em produção (settings do developer e do tester sem `dotnet test`; 0 negações) e A-3 observado (plano sem migration não tomou lock).
+
+**Pendências novas (M10b)**
+- (39, baixa) Parser de arquivos previstos conta sub-itens (propriedades) da seção 3 como arquivos (`plan_ready.arquivos: 7` para 1 arquivo); família da 20. **Corrigir antes da 18 (plano × diff), porque contamina a comparação.**
+- (40, média) Exercitar a regra literal do A-2 em produção (falha de outro módulo com critério "atribuível").
+- (41, informativa) Acompanhamento por script que lê os eventos do disco funcionou (mitiga a 38).
+- Reconfirmado: qualidade do Flash (revisão humana necessária); guarda cruzada desligada no paralelo (33).
