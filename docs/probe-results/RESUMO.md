@@ -245,3 +245,41 @@ Mesmo workspace, mesmo repo lógico (backend), arquivos diferentes, disparadas c
 **Varredura (best-effort):** as únicas referências a pastas sem sufixo estão nas regras `deny` geradas pelo orquestrador em `*.settings.json`; o stdout dos agentes não contém nenhuma. A CLI do Claude registrou 0 negações. Na pista agy a saída só traz a resposta final (pendência 28): varredura inconclusiva.
 
 **Qualidade (Flash):** alguns `<summary>` do `gemini-3.8-flash-low` trazem exemplos genéricos inventados (não derivados do código); Reviewer e Tester aprovaram mesmo assim, então a revisão humana do diff continua necessária.
+
+## 15. M10a (bloco B) — reteste paralelo das duas pistas (PARCIAL; item 3 da definição de pronto continua ABERTO)
+
+Mesmo desenho da §14 (tarefas diferentes, um arquivo por pista, mesmo repo lógico `backend`, disparadas juntas), agora com `--max-calls 8 --max-tier claude=2,antigravity=1` impostos pelo código, sem config temporária. Cota do Claude Pro combinada com o outro agente (janela combinada). Retrato das 8 worktrees antes × depois: só os dois arquivos-alvo mudaram; HEADs intactos; 0 remoções, 0 CR, `git diff --check` limpo.
+
+| Pista | Rota | Chamadas | Resultado | Diff |
+|---|---|---|---|---|
+| Antigravity | `gemini-3.8-flash-low` (esforço `low` o tempo todo) | 4 de 8 | `done`, APPROVED + PASSED, iteração 1 | 1 arquivo, +85/−0 |
+| Claude | `claude-haiku-5-5` | 6 de 8 | `needs_user: repeated_failure` (Reviewer APPROVED; Tester FAILED nas iterações 1 e 2) | 1 arquivo, +23/−0 |
+
+**Quebra-loop validado em produção:** a pista Claude parou sozinha em 6 chamadas, sem `taskkill`, com o motivo comparado entre iterações (`dotnet test`).
+
+**Causa da parada (Claude):** o Planner incluiu `dotnet test` da solução inteira na estratégia de testes, apesar da frase de validação do texto da tarefa ("pode se limitar a dotnet build…"). O Tester rodou a suíte (~5,7 min por chamada; 2370 testes, 5 falhas em outros módulos, aparentemente pré-existentes, com mensagens de acentuação corrompida) e reprovou, ignorando o critério do plano "sem falha atribuível a este arquivo". Não foi possível provar a pré-existência (reversões negadas).
+
+**Concorrência (UTC, 11/11/2026; início → fim de cada chamada):**
+
+| Pista | Papel | Início | Fim | Duração |
+|---|---|---|---|---|
+| claude | planner | 13:50:47.115 | 13:51:28.411 | 41,3 s |
+| claude | developer (it1) | 13:51:29.049 | 13:56:19.493 | 290,4 s |
+| claude | reviewer | 13:56:20.701 | 13:56:44.593 | 23,9 s |
+| claude | tester (it1) | 13:56:45.035 | 14:02:23.036 | 338,0 s |
+| claude | developer (it2) | 14:02:23.377 | 14:02:50.646 | 27,3 s |
+| claude | tester (it2) | 14:02:51.108 | 14:08:32.997 | 341,9 s |
+| antigravity | planner | 13:50:47.854 | 13:51:15.158 | 27,3 s |
+| antigravity | developer | 13:51:15.512 | 13:55:43.537 | 268,0 s |
+| antigravity | reviewer | 13:55:45.273 | 13:56:13.407 | 28,1 s |
+| antigravity | tester | 13:56:13.739 | 13:56:46.397 | 32,7 s |
+
+**Sobreposição total entre chamadas das duas pistas: 353,8 s** (planner×planner 27,3; planner×developer 12,9; developer×developer 254,5; developer×reviewer 28,1; developer×tester 5,8; reviewer×tester 23,9; tester×tester 1,4). Sem locks de recurso conflitantes, 0 negações, 0 violações de escopo.
+
+**Build (operador, depois do run, `dotnet build <sln> --no-restore`):** as duas worktrees de backend com 0 erros e 12 avisos (NU1701 ×10, NU1608 ×1, NU1902 ×1 pacotes de terceiros; saída crua em arquivo do operador), exit 0.
+
+**Varredura de pastas sem sufixo (best-effort):** só nas regras `deny` dos `*.settings.json` da pista Claude; stdout, reports, plano e eventos com 0 referências; na pista agy, 0 referências (inconclusiva por (28)). Pista oposta: só em listas de proibidas.
+
+**Qualidade (Flash):** `<summary>` com exemplos genéricos inventados reconfirmado como risco; o autor descartará as alterações (não revisadas).
+
+**Estado após o run:** alterações nas duas worktrees serão descartadas pelo autor; pista Claude ocupada até `lane release`.

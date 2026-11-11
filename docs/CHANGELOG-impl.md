@@ -532,3 +532,31 @@ Recomendação: 1 agora (reaproveita a pendência 18), 2 se o item 1 deixar lacu
 **Pendências (estado)**
 - (31) a e b: **feitas**; c (sem liberar `head -c`, sem categoria nova): respeitada. (32) e (27): **feitas**. (33): análise acima.
 - Para o M10b: 26, 29, 13, 25, 30, 10, 23, 28, 5 (e a decisão sobre a guarda cruzada, A-5).
+
+## M10a (bloco B) — registro pré-execução (11/11/2026)
+
+- **Suíte aceita como flaky de carga (decisão do autor):** a suíte completa falhou em duas rodadas (6 e 4 falhas, conjuntos diferentes) com a máquina carregada por `ng build`/`ng serve` de outro agente; `lanes`, `m9` e `scope-guard` passam em série (33/33). Não foi rodada de novo.
+- **Pendência 30 ampliada (M10b):** além de `providers.test.ts`, cobre `m9.test.ts`, `lanes.test.ts` e `scope-guard.test.ts` (timeouts de 5 s/10 s sob carga). **Ligada à pendência 12.**
+- **Investigar (M10b), não tratar só como carga:** `ENOENT` em `link` ao criar o lock temporário (`lanes.lock.<pid>.<id>.tmp` → `lanes.lock`), visto em `m9.test.ts` na rodada 1. Reproduzir com loop de testes sob carga artificial antes de concluir que é só lentidão (possível corrida na criação/remoção do lock ou do diretório temporário).
+
+## M10a (bloco B) — reteste paralelo das pistas (PARCIAL: quebra-loop validado, item 3 aberto)
+
+Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §15. Execução paralela real com `--max-calls 8 --max-tier claude=2,antigravity=1` (impostos pelo código, sem config temporária).
+
+**Resultado**
+- **Antigravity** (tier 1, esforço `low` sem escalar): `done` na 1ª iteração, 4 chamadas, +85/−0 em 1 arquivo.
+- **Claude** (tier 2): `needs_user: repeated_failure` em 6 chamadas (Reviewer APPROVED; Tester FAILED nas iterações 1 e 2). **Quebra-loop validado em produção (parou em 6 chamadas, sem taskkill).**
+- Concorrência: 353,8 s de sobreposição entre chamadas das duas pistas. 0 negações, 0 violações, retrato das 8 worktrees antes × depois: só os dois alvos mudaram. Build nas duas worktrees: 0 erros, 12 avisos.
+- **Item 3 da definição de pronto continua ABERTO** (a pista Claude parou por `repeated_failure`, não por `done`).
+
+**Causa da parada:** o Planner incluiu `dotnet test` da solução inteira apesar da frase de validação; o Tester rodou a suíte e reprovou por falhas em outros módulos, ignorando o critério do plano "sem falha atribuível a este arquivo".
+
+**Decisão (autor):** a frase de validação é texto livre e não basta. Será imposta por código com um **modo build-only**: negar `dotnet test` ao Developer e ao Tester da pista Claude. No agy fica como recomendação (pendência 23).
+
+**Pendências novas (M10b)**
+- (34) Modo build-only imposto por código (acima): config/flag por run que remove `dotnet test` da allow-list e do handoff (Claude).
+- (35) Falso positivo de migration com "Migration necessária? Não." (família da 19): `plan_ready` marcou `migration: true` e adquiriu `migrations:backend`, que serializa tarefas que poderiam rodar em paralelo.
+- (36) O Planner ignora a frase de validação do texto da tarefa e inclui `dotnet test` da solução inteira.
+- (37) O Tester não aplica literalmente o critério "atribuível a este arquivo": marca `[ ]` por falhas gerais de outros módulos.
+- (38) Defeito do monitor ao vivo (da sessão do operador, não do orquestrador): o filtro de eventos não emitiu nenhuma notificação; o acompanhamento foi pelo disco.
+- Reconfirmado: qualidade do Flash (exemplos genéricos inventados nos `<summary>`); revisão humana necessária.
