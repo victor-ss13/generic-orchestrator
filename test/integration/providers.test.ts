@@ -6,6 +6,9 @@ import { criarProviderAgy } from '../../src/providers/agy.js';
 import { criarProviderClaude } from '../../src/providers/claude.js';
 import type { Provider, RunRequest } from '../../src/providers/provider.js';
 import { criarFakeBin } from '../helpers/fake-bin.js';
+import { usarTimeouts } from '../helpers/timeouts.js';
+
+usarTimeouts('lento');
 
 /**
  * Integração: providers contra as CLIs falsas (test/fake-cli). Nunca cota real.

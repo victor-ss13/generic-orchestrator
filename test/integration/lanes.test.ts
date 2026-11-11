@@ -10,6 +10,9 @@ import { recuperarInterrompidas } from '../../src/core/recovery.js';
 import { atualizarTarefa, criarTarefa, lerEventos, lerTarefa } from '../../src/core/state.js';
 import { linhasStatus } from '../../src/core/visao.js';
 import { baseWorkspace } from '../helpers/config.js';
+import { usarTimeouts } from '../helpers/timeouts.js';
+
+usarTimeouts('git');
 
 /**
  * Repositório git descartável em tmp, com as duas worktrees de pista. Nunca toca em repos reais.

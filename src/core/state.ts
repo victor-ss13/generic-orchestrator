@@ -110,6 +110,8 @@ export interface Tarefa {
   chamadasReais?: { claude: number; antigravity: number };
   /** Limites deste run vindos das flags (`--max-calls`, `--max-tier`); valem junto com os da config (vence o mais restritivo). */
   limitesRun?: { maxCalls?: { claude?: number | undefined; antigravity?: number | undefined }; maxTier?: { claude?: number | undefined; antigravity?: number | undefined } };
+  /** Divergência plano × diff do último Developer (ausente/null = sem divergência). */
+  planDiff?: PlanDiff | null;
   /** Modo de validação do run (`--validation`); ausente = `full`. Persistido: o `resume` o preserva. */
   validacao?: ModoValidacao;
   /** Última falha de cada papel e quantas vezes seguidas se repetiu pelo mesmo motivo (quebra-loop). */
@@ -122,6 +124,17 @@ export interface Tarefa {
  */
 export function tarefaEstacionada(t: Pick<Tarefa, 'status' | 'pid'>): boolean {
   return (t.status === 'waiting_lane' || t.status === 'waiting_lock') && t.pid === null;
+}
+
+/** Resultado da comparação plano × diff (pendência 18): previstos no PLANO, alterados na worktree e as diferenças. */
+export interface PlanDiff {
+  iter: number;
+  previstos: string[];
+  alterados: string[];
+  /** Alterados fora do plano (testes não contam). */
+  extras: string[];
+  /** Previstos que não foram alterados. */
+  faltando: string[];
 }
 
 export interface Evento {

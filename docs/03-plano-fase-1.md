@@ -152,6 +152,8 @@ Aceite: **Definição de pronto** abaixo.
 - E2E: pipeline completo com CLIs falsas roteirizadas.
 - Real (manual, opt-in): `npm run smoke` e tarefas supervisionadas; nunca em CI.
 
+> **M10b1 (confiabilidade, offline)**: B1-1 (testes intermitentes: pendências 30, 12, 11) e B1-2 (parser de arquivos previstos, pendência 39, e plano × diff por pista, pendência 18, decisão A-5 opção 1). Ver CHANGELOG-impl.md.
+
 ## Ordem e paralelismo sugerido
 
 M0 → M1 → M2 → M3 → (M4 ∥ M5) → M6 → M7 → M8 → M9 → M10. Se M0 revelar mudanças grandes, replanejar M3 e M6 antes de continuar.

@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { definirCooldown, liberarPista, lerPistas } from '../../src/core/lanes.js';
 import { calcularSobreposicoes, normalizarCaminhoPrevisto } from '../../src/core/overlap.js';
 import { executarRun } from '../../src/core/run.js';
@@ -35,8 +35,16 @@ beforeEach(async () => {
   await amb.reset();
 });
 
-const novo = (extra: { drenar?: boolean } = {}) =>
-  new Scheduler({ cfg: amb.cfg, deps: { providers: amb.providers, esperar: async () => undefined, backoffMs: () => 0 }, intervaloMs: 20, ...extra });
+/** Schedulers criados no teste: encerrados em afterEach, mesmo se o teste falhar antes do shutdown (isolamento, pendência 30). */
+const schedulersAtivos: Scheduler[] = [];
+const novo = (extra: { drenar?: boolean } = {}) => {
+  const s = new Scheduler({ cfg: amb.cfg, deps: { providers: amb.providers, esperar: async () => undefined, backoffMs: () => 0 }, intervaloMs: 20, ...extra });
+  schedulersAtivos.push(s);
+  return s;
+};
+afterEach(async () => {
+  await Promise.allSettled(schedulersAtivos.splice(0).map((s) => s.shutdown()));
+});
 
 /** Roteiro em que todo papel aprova, sem escrever em arquivo, com atraso opcional por chamada. */
 function roteiroAprova(delayMs = 0, plano = PLANO_SEM_MIGRATION): Parameters<Ambiente['roteiro']>[0] {

@@ -6,6 +6,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadDefaults, resolveConfig, type ResolvedConfig } from '../../src/config/load.js';
 import { avaliarEstagio, planejarMonitoramento, tirarSnapshots, type Monitorado } from '../../src/core/scope-guard.js';
 import { baseWorkspace } from '../helpers/config.js';
+import { usarTimeouts } from '../helpers/timeouts.js';
+
+usarTimeouts('git');
 
 /**
  * Scope guard contra repositórios git temporários. Nenhum repositório real é tocado.

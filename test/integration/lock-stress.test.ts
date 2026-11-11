@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { adquirirLock, lerLock, liberarLock, nomeArquivoLock } from '../../src/core/locks.js';
+import { usarTimeouts } from '../helpers/timeouts.js';
+
+usarTimeouts('lento');
 
 /** Pendência 8 (M8): leitura concorrente do lock nunca vê arquivo vazio/parcial; exclusão mútua com processos reais. */
 const WORKER = fileURLToPath(new URL('../helpers/lock-stress-worker.ts', import.meta.url));
@@ -46,7 +49,8 @@ describe('lock: estresse com processos reais', () => {
     const stateDir = join(dir, 'a');
     const resultados = await Promise.all(Array.from({ length: 8 }, (_, i) => rodarWorker(stateDir, 'migrations:app', 40, i)));
     const soma = (k: Exclude<keyof Contadores, 'erros'>) => resultados.reduce((s, r) => s + r[k], 0);
-    expect(resultados.flatMap((r) => r.erros)).toEqual([]); // nenhuma exceção em nenhum worker
+    const errosDosWorkers = resultados.flatMap((r) => r.erros);
+    expect(errosDosWorkers, `exceções nos workers: ${JSON.stringify(errosDosWorkers)}`).toEqual([]); // nenhuma exceção em nenhum worker
     expect(soma('violacoesExclusao')).toBe(0);
     expect(soma('leiturasInvalidas')).toBe(0);
     expect(soma('lerLockInvalidos')).toBe(0);
@@ -86,5 +90,37 @@ describe('lock: várias tarefas no MESMO processo (scheduler)', () => {
     expect(await liberarLock(stateDir, 'migrations:app', process.pid, 'B')).toBe(false); // B não é a dona
     expect((await lerLock(stateDir, 'migrations:app'))?.taskId).toBe('A');
     expect(await liberarLock(stateDir, 'migrations:app', process.pid, 'A')).toBe(true);
+  });
+});
+
+describe('pendência 30: ENOENT ao criar o lock = remoção concorrente da pasta de estado (isolamento), não corrida do lock', () => {
+  it('controle: aquisições concorrentes SEM remoção nunca falham e há um único dono por lock', async () => {
+    const stateDir = join(dir, 'controle');
+    await mkdir(join(stateDir, 'locks'), { recursive: true });
+    const resultados = await Promise.all(Array.from({ length: 120 }, (_, i) => adquirirLock(stateDir, `l${i % 6}`, { taskId: `t${i}` }).then((r) => ({ nome: `l${i % 6}`, ok: r.ok, id: `t${i}` }))));
+    for (let n = 0; n < 6; n++) expect(resultados.filter((r) => r.nome === `l${n}` && r.ok), `l${n}`).toHaveLength(1);
+  });
+
+  it('com a pasta de estado removida no meio da operação, os únicos erros possíveis são de pasta sumida (ENOENT; no Windows também EPERM/EBUSY/EACCES): nada de outro tipo nem lock corrompido', async () => {
+    const raiz = join(dir, 'remocao');
+    const stateDir = join(raiz, '.orchestra');
+    const codigos = new Set<string>();
+    let falhas = 0;
+    for (let i = 0; i < 150; i++) {
+      await mkdir(join(stateDir, 'locks'), { recursive: true });
+      const p = adquirirLock(stateDir, 'lanes').catch((e: NodeJS.ErrnoException) => {
+        falhas++;
+        codigos.add(`${e.code}/${e.syscall}`);
+      });
+      if (i % 2 === 0) await new Promise((r) => setImmediate(r));
+      await rm(stateDir, { recursive: true, force: true }).catch(() => undefined); // ENOTEMPTY possível: a limpeza também compete
+      await p;
+    }
+    await rm(stateDir, { recursive: true, force: true }).catch(() => undefined);
+    // (a janela existe e costuma dar dezenas de falhas, mas não se afirma que ocorra: seria um teste intermitente.)
+    // Só erros de "a pasta sumiu": ENOENT (pasta ou temporário já removido) e, no Windows, EPERM/EBUSY/EACCES ao abrir ou
+    // publicar dentro de uma pasta em remoção ("delete pending"). Qualquer outro código seria defeito do lock.
+    const SUMIU = /^(ENOENT|EPERM|EBUSY|EACCES)\/(open|link|mkdir|unlink)$/;
+    expect([...codigos].filter((c) => !SUMIU.test(c)), `falhas=${falhas}`).toEqual([]);
   });
 });

@@ -65,6 +65,7 @@
   "pipeline": {
     "maxIterations": 5,
     "strictAcceptanceCriteria": true,
+    "planDiffCheck": "warn",
     "unverifiableCriteriaPatterns": ["\\bBOM\\b","\\bbytes?\\b","encoding|codifica[cç][aã]o","\\bUTF-?8\\b","\\bCRLF\\b|fim de linha|\\bEOL\\b"]
   },
   "limits": {

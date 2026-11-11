@@ -52,6 +52,7 @@ import {
   type Tarefa,
 } from './state.js';
 import { normalizarCaminhoPrevisto, registrarSobreposicoes } from './overlap.js';
+import { arquivosAlteradosDaPista, compararPlanoDiff, prefixosDasWorktrees } from './plano-diff.js';
 import { escreverResumo } from './summary.js';
 
 /** TTL dos locks de recurso de uma tarefa: o dono morto já os torna órfãos; o TTL só cobre pids reaproveitados. */
@@ -1029,6 +1030,39 @@ class Pipeline {
       { stage: proxima, reviewValid },
       { event: 'developer_done', iter, producao: p.producao, arquivos: p.arquivos, migracao: p.valor.migracao, proxima },
     );
+    return this.verificarPlanoDiff(await this.ler(), iter);
+  }
+
+  /**
+   * Plano × diff (pendência 18): compara os arquivos alterados na worktree da pista com os do PLANO. `warn` registra o
+   * evento e leva a lista ao Reviewer; `block` para a tarefa (a etapa seguinte já está gravada: `resume` segue para ela).
+   */
+  private async verificarPlanoDiff(t: Tarefa, iter: number): Promise<Desfecho | undefined> {
+    const modo = this.cfg.pipeline.planDiffCheck;
+    if (modo === 'off') return undefined;
+    const plano = await this.lerPlano();
+    const lido = plano ? extrairPlano(plano, this.cfg.planSections) : undefined;
+    const previstos = lido?.ok ? [...new Set([...lido.caminhosAlterar, ...lido.caminhosCriar])] : [];
+    const lane = t.route!.lane;
+    const alterados = await arquivosAlteradosDaPista(this.cfg, lane, t.repos);
+    const r = compararPlanoDiff({ previstos, alterados, prefixos: prefixosDasWorktrees(this.cfg, lane, t.repos), testPathGlobs: this.cfg.testPathGlobs });
+    if (r.semLista) {
+      await this.persistir({ planDiff: null }, { event: 'plan_diff_skipped', iter, motivo: 'plano_sem_lista_de_arquivos' });
+      return undefined;
+    }
+    if (r.ok) {
+      await this.persistir({ planDiff: null });
+      return undefined;
+    }
+    const pd = { iter, previstos, alterados, extras: r.extras, faltando: r.faltando };
+    await this.persistir({ planDiff: pd }, { event: 'plan_diff_mismatch', modo, ...pd });
+    if (modo === 'block') {
+      return {
+        status: 'needs_user',
+        motivo: 'plan_diff_mismatch',
+        detalhe: `arquivos alterados não batem com o plano. Fora do plano: ${r.extras.join(', ') || '(nenhum)'}; previstos e não alterados: ${r.faltando.join(', ') || '(nenhum)'}. Revise a worktree e rode: orchestra resume ${this.taskId} (segue para a etapa seguinte).`,
+      };
+    }
     return undefined;
   }
 
@@ -1036,12 +1070,13 @@ class Pipeline {
     const iter = t.iteration ?? 1;
     const plano = (await this.lerPlano()) ?? '(plano ausente)';
     const rel = await this.coletarRelatorios(t, 'reviewer', iter);
+    const planDiff = (await this.ler()).planDiff;
     const p = await this.chamarComFormato<'APPROVED' | 'REJECTED'>({
       t,
       papel: 'reviewer',
       iter,
       montar: (correcao) =>
-        montarHandoff({ ...this.handoffBase(t, 'reviewer', iter), plano, ...rel, ...(correcao ? { correcao } : {}) }).texto,
+        montarHandoff({ ...this.handoffBase(t, 'reviewer', iter), plano, ...rel, ...(planDiff ? { planDiff } : {}), ...(correcao ? { correcao } : {}) }).texto,
       validar: (texto) => {
         const s = parseStatus(texto, 'REVIEW');
         if (!s.ok) return { ok: false, motivo: s.detalhe };

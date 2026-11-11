@@ -215,9 +215,87 @@ export function extrairPlano(texto: string, secoes: SecoesPlano): ResultadoPlano
   };
 }
 
-/** Caminhos de uma seção de arquivos do plano: `- <caminho> — <o que muda>`. */
+/** Extensões que identificam um arquivo quando o texto não tem separador de pasta (ex.: `Program.cs`). */
+const EXTENSOES_CONHECIDAS = new Set([
+  'cs', 'csproj', 'sln', 'slnx', 'props', 'targets', 'razor', 'cshtml', 'config', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs',
+  'json', 'jsonc', 'yml', 'yaml', 'xml', 'html', 'htm', 'css', 'scss', 'less', 'sql', 'md', 'txt', 'py', 'java', 'kt',
+  'go', 'rs', 'sh', 'ps1', 'bat', 'cmd', 'env', 'toml', 'ini', 'lock', 'svg', 'png',
+]);
+
+/** Um texto "parece caminho de arquivo/pasta": sem espaço nem caracteres de código, com separador de pasta ou extensão conhecida. */
+function pareceCaminho(texto: string): boolean {
+  const t = texto.trim();
+  if (t.length === 0 || t.length > 260) return false;
+  if (/\s/.test(t) || /[<>|*?"(){}[\];=!]/.test(t)) return false;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(t)) return false; // URL
+  if (/^\/{2,}/.test(t)) return false; // "///" de comentário XML
+  if (/^n\/[ad]$/i.test(t)) return false; // "N/A"
+  if (/[\\/]/.test(t)) {
+    if (!/[A-Za-z0-9_]/.test(t)) return false;
+    const segmentos = t.split(/[\\/]/).filter(Boolean);
+    // pasta com barra final, arquivo (ponto no último segmento) ou caminho com 2+ segmentos e 6+ caracteres (descarta "e/ou")
+    return /[\\/]$/.test(t) || (segmentos[segmentos.length - 1] ?? '').includes('.') || (segmentos.length >= 2 && t.length >= 6);
+  }
+  const ext = /\.([A-Za-z0-9]+)$/.exec(t)?.[1]?.toLowerCase();
+  return ext !== undefined && EXTENSOES_CONHECIDAS.has(ext);
+}
+
+/** Limpa pontuação nas pontas de um token de texto livre (": , ; . ( ) e crases). */
+function limparToken(token: string): string {
+  return token.replace(/^[\s`'"([]+|[\s`'"),;:.!]+$/g, '');
+}
+
+/** Candidatos de uma linha: trechos entre crases e, depois, os tokens separados por espaço. */
+function candidatosDaLinha(linha: string): string[] {
+  const entreCrases = [...linha.matchAll(/`([^`]+)`/g)].map((m) => m[1]!.trim());
+  const tokens = linha.replace(/`[^`]*`/g, ' ').split(/\s+/).map(limparToken).filter((s) => s.length > 0);
+  return [...entreCrases, ...tokens];
+}
+
+/**
+ * Caminhos de uma seção de arquivos do plano (seções 3 e 4). Só contam caminhos de arquivo ou pasta (pendência 39):
+ * sub-itens que descrevem propriedades, campos ou comentários NÃO são arquivos.
+ *
+ * Regras (por linha de lista, já sem o marcador `-`/`*`):
+ * - nível principal (a menor indentação da seção): vale o PRIMEIRO caminho da linha, procurado primeiro entre crases e
+ *   depois nas palavras (`- \`src/a.ts\`: muda`, `- src/a.ts — muda`, `- Atualizar src/a.ts`);
+ * - sub-itens (mais indentados): só o termo INICIAL da linha, e só se for caminho (listagem aninhada de arquivos vale;
+ *   `- \`Name\`: nome do campo` não);
+ * - linha sem crases e sem espaços de descrição com vírgulas (`a.ts, b.ts`): todos os trechos que forem caminho;
+ * - marcadores vazios ("Nenhum.", "N/A") e texto sem caminho não contribuem.
+ */
 export function caminhosDoPlano(secao: string): string[] {
-  return caminhosDeLista(secao);
+  if (!secao) return [];
+  const itens: Array<{ indent: number; texto: string }> = [];
+  for (const bruta of secao.split(/\r?\n/)) {
+    if (bruta.trim() === '') continue;
+    const indent = /^\s*/.exec(bruta)![0].replace(/\t/g, '    ').length;
+    const texto = bruta.trim().replace(/^[-*+]\s+/, '');
+    if (ehMarcadorVazio(texto)) continue;
+    itens.push({ indent, texto });
+  }
+  if (itens.length === 0) return [];
+  const principal = Math.min(...itens.map((i) => i.indent));
+  const caminhos: string[] = [];
+  for (const { indent, texto } of itens) {
+    if (indent === principal) {
+      // lista simples separada por vírgula (sem crases): "src/a.ts, src/b.ts"
+      if (!texto.includes('`') && texto.includes(',')) {
+        const partes = texto.split(',').map((p) => limparToken(p.split(/\s+[—–-]\s+/)[0]!));
+        if (partes.length > 1 && partes.every(pareceCaminho)) {
+          caminhos.push(...partes);
+          continue;
+        }
+      }
+      const achado = candidatosDaLinha(texto).find(pareceCaminho);
+      if (achado) caminhos.push(achado);
+    } else {
+      // sub-item: só o termo inicial da linha
+      const inicial = texto.startsWith('`') ? /^`([^`]+)`/.exec(texto)?.[1]?.trim() : limparToken(texto.split(/\s+/)[0] ?? '');
+      if (inicial && pareceCaminho(inicial)) caminhos.push(inicial);
+    }
+  }
+  return [...new Set(caminhos)];
 }
 
 /**

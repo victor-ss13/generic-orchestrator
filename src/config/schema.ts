@@ -70,6 +70,12 @@ const pipelineSchema = z
      * reprompt; persistindo, `needs_user: unverifiable_criteria`. Lista vazia desliga a checagem.
      */
     unverifiableCriteriaPatterns: z.array(regexTexto),
+    /**
+     * Plano × diff por pista (pendência 18): depois do Developer, compara os arquivos alterados na worktree com os
+     * previstos no PLANO (seções 3 e 4; testes sempre aceitos). `warn` (padrão): evento `plan_diff_mismatch` e lista no
+     * handoff do Reviewer; `block`: `needs_user: plan_diff_mismatch`; `off`: não compara.
+     */
+    planDiffCheck: z.enum(['warn', 'block', 'off']),
   })
   .strict();
 

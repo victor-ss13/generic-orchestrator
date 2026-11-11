@@ -155,6 +155,8 @@ export async function escreverResumo(cfg: ResolvedConfig, taskId: string, detalh
       avisos.push(`VIOLAÇÃO DE ESCOPO: ${JSON.stringify(e.violacoes)}${e.patch ? ` — patch de segurança: ${String(e.patch)}` : ''}`);
     } else if (e.event === 'tier_ceiling' || e.event === 'call_cap_reached' || e.event === 'repeated_failure') {
       avisos.push(`Parada por limite (${e.event}): ${JSON.stringify(e)}`);
+    } else if (e.event === 'plan_diff_mismatch') {
+      avisos.push(`Plano × diff (iteração ${String(e.iter)}, modo ${String(e.modo)}): fora do plano: ${JSON.stringify(e.extras)}; previstos e não alterados: ${JSON.stringify(e.faltando)}`);
     } else if (e.event === 'migration_sem_lock_no_plano' || e.event === 'migration_sem_repo_de_schema') {
       avisos.push(`Atenção (migration): ${e.event}`);
     }

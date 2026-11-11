@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { definirCooldown, lerPistas } from '../../src/core/lanes.js';
 import type { DepsPipeline } from '../../src/core/pipeline.js';
 import { executarRun, mensagemFinal, retomarTarefa, type OpcoesRun } from '../../src/core/run.js';
@@ -82,7 +82,18 @@ async function esperarAte(cond: () => Promise<boolean> | boolean, ms = 60_000): 
   throw new Error('esperarAte: tempo esgotado');
 }
 
-const novoScheduler = (a: Ambiente = amb) => new Scheduler({ cfg: a.cfg, deps: deps(a), intervaloMs: 20 });
+/** Schedulers criados no teste: encerrados em afterEach, mesmo se o teste falhar antes do shutdown (isolamento, pendência 30). */
+const schedulersAtivos: Scheduler[] = [];
+const novoScheduler = (a: Ambiente = amb) => {
+  const s = new Scheduler({ cfg: a.cfg, deps: deps(a), intervaloMs: 20 });
+  schedulersAtivos.push(s);
+  return s;
+};
+afterEach(async () => {
+  // Um scheduler vivo de um teste que falhou continuaria operando locks quando o `reset` do próximo teste apaga a pasta de
+  // estado (ENOENT em `link`/`open`): espera cada um terminar ANTES da limpeza.
+  await Promise.allSettled(schedulersAtivos.splice(0).map((s) => s.shutdown()));
+});
 
 describe('(a) fallback do tier 4 completo', () => {
   it('quota no meio do pipeline: cooldown da pista de origem pelo resetAt, Claude Sonnet com o plano reaproveitado, evento e summary', async () => {

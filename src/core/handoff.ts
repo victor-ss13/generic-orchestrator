@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { ResolvedConfig } from '../config/load.js';
 import type { ProviderId } from '../config/schema.js';
 import { ROTULOS } from './rotulos.js';
-import { pastaTarefa } from './state.js';
+import { pastaTarefa, type PlanDiff } from './state.js';
 import type { ModoValidacao } from './validacao.js';
 
 export type PapelPipeline = 'planner' | 'developer' | 'reviewer' | 'tester';
@@ -51,6 +51,8 @@ export interface EntradasHandoff {
   comandosRecomendados?: string[];
   /** Só no Planner: comandos que o Tester terá nesta pista (permitidos ou recomendados); vira a regra dos critérios verificáveis. */
   comandosDoTester?: string[];
+  /** Só no Reviewer: divergência plano × diff (arquivos fora do plano e previstos não alterados). */
+  planDiff?: PlanDiff | null;
   /** Modo de validação do run; `build-only` gera a seção de restrição em todos os papéis. */
   validacao?: ModoValidacao;
   /** Texto adicional ao fim (reprompt: o que estava errado na resposta anterior). */
@@ -157,6 +159,22 @@ export function secaoRegraLiteral(): string[] {
   ];
 }
 
+/**
+ * Seção "Plano × diff" do Reviewer (aviso do orquestrador, pendência 18): quais arquivos foram alterados fora do plano e
+ * quais previstos não foram alterados. Pedido: dizer se cada divergência é justificável (o Reviewer decide).
+ */
+export function secaoPlanoDiff(pd: PlanDiff | null | undefined): string[] {
+  if (!pd || (pd.extras.length === 0 && pd.faltando.length === 0)) return [];
+  const lista = (itens: string[]): string => (itens.length > 0 ? itens.join(', ') : '(nenhum)');
+  return [
+    'Plano × diff (aviso do orquestrador): os arquivos alterados na worktree não batem com os previstos no PLANO. Avalie se cada divergência é justificável e registre no REVIEW REPORT.',
+    `  Previstos no plano: ${lista(pd.previstos)}`,
+    `  Alterados na worktree: ${lista(pd.alterados)}`,
+    `  Alterados fora do plano: ${lista(pd.extras)}`,
+    `  Previstos e não alterados: ${lista(pd.faltando)}`,
+  ];
+}
+
 function linhaAutorizacoes(e: EntradasHandoff): string {
   if (e.autorizacoes.length === 0) return 'nenhuma';
   return e.autorizacoes.map((repo) => `${repo} → ${e.cfg.repos[repo]?.shared ?? '?'}: "autorizado pelo usuário na tarefa ${e.taskId}"`).join('; ');
@@ -190,6 +208,7 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
     ...secaoComandos(e.comandos),
     ...secaoComandosRecomendados(e.comandosRecomendados),
     ...secaoValidacao(e.validacao, e.lane, e.papel),
+    ...(e.papel === 'reviewer' ? secaoPlanoDiff(e.planDiff) : []),
     ...(e.papel === 'planner' ? secaoCriteriosVerificaveis(e.comandosDoTester) : []),
     ...(e.papel === 'tester' ? secaoRegraLiteral() : []),
   ].join('\n');

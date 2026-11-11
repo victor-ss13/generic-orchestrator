@@ -126,6 +126,9 @@ async function publicar(caminho: string, lock: Lock): Promise<'ok' | 'existe'> {
   }
 }
 
+/** Voltas seguidas de "existia e foi liberado antes da leitura" toleradas antes de devolver "ocupado" (cada volta pausa 2–20 ms). */
+const MAX_VOLTAS_LIBERADO = 40;
+
 /**
  * Tenta adquirir o lock de forma exclusiva. Se o lock existente for órfão, remove-o (só se ainda for o MESMO
  * órfão que foi examinado) e tenta de novo. Não bloqueia: se outro processo tem o lock vivo, devolve o dono.
@@ -146,10 +149,18 @@ export async function adquirirLock(
   };
 
   let dono: Lock | undefined;
-  for (let tentativa = 0; tentativa < 3; tentativa++) {
+  let ausentes = 0;
+  for (let tentativa = 0; tentativa < 3; ) {
     if ((await publicar(caminho, novo)) === 'ok') return { ok: true, lock: novo };
     const atual = await lerComTolerancia(caminho);
-    if (atual.estado === 'ausente') continue; // liberado entre a publicação e a leitura: tenta de novo
+    if (atual.estado === 'ausente') {
+      // Existia (EEXIST) e foi liberado antes da leitura: sob disputa isso se repete. Não consome as 3 tentativas de
+      // órfão/ilegível; tenta de novo com uma pausa curta (pendência 30: antes, 3 voltas seguidas lançavam).
+      if (++ausentes > MAX_VOLTAS_LIBERADO) break;
+      await new Promise((r) => setTimeout(r, Math.min(2 * ausentes, 20)));
+      continue;
+    }
+    tentativa++;
     if (atual.estado === 'ok') {
       dono = atual.lock;
       if (!lockOrfao(atual.lock)) return { ok: false, dono: atual.lock };
@@ -165,8 +176,9 @@ export async function adquirirLock(
     if (Date.now() - atual.mtimeMs < IDADE_CORROMPIDO_MS) return { ok: false, dono };
     await comRetentativa(() => unlink(caminho)).catch(() => undefined);
   }
-  if (!dono) throw new Error(`não foi possível adquirir o lock ${nome}`);
-  return { ok: false, dono };
+  // Disputa que não acaba (o lock aparece e some a cada tentativa): é ocupado, não erro. Dono desconhecido (pid 0),
+  // o mesmo marcador do arquivo ilegível: o chamador trata como ocupado e tenta de novo depois.
+  return { ok: false, dono: dono ?? { nome, pid: 0, taskId: null, since: new Date().toISOString(), ttlMs: TTL_PADRAO_MS } };
 }
 
 /**

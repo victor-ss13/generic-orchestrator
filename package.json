@@ -20,6 +20,9 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx src/cli/index.ts",
     "test": "vitest run",
+    "test:slow": "vitest run --config vitest.slow.config.ts",
+    "test:all": "vitest run --config vitest.all.config.ts",
+    "flaky": "node scripts/flaky-loop.mjs",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "smoke": "node scripts/smoke.mjs"

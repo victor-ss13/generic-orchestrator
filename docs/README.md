@@ -30,3 +30,15 @@ tudo que é específico de um projeto vive em arquivos de configuração do *wor
 5. Commits no repositório do orquestrador: só quando o usuário pedir. Sugestão: um commit por marco.
 6. O orquestrador **nunca** faz `git commit/push/reset/clean` nos repositórios gerenciados (ver decisão D9).
 7. Teste de ponta a ponta com **CLIs falsas** (`fake-agy`, `fake-claude`) — não gaste cota real em testes automatizados.
+
+## Testes (rápidos, lentos e a medição de intermitência)
+
+- `npm test`: suíte **rápida** (unitários e integração leve; ~27 arquivos, ~440 testes, poucos segundos). É a do dia a dia.
+- `npm run test:slow`: só os testes **lentos** (integração com CLIs falsas, scheduler, pipelines de várias iterações;
+  lista em `vitest.shared.ts`, ~4 min). `npm run test:all`: os dois juntos.
+- A lista de lentos é verificada por `test/unit/test-split.test.ts` (item inexistente ou arquivo de teste fora das duas listas falha).
+- Timeouts: o padrão do vitest continua valendo para os rápidos; arquivo que cria repositórios git ou processos declara o perfil
+  (`git`, `lento`, `muitoLento`) em `test/helpers/timeouts.ts` (`usarTimeouts('git')`), em vez de subir o timeout global.
+- Intermitência: `npm run flaky -- --runs 30 --workers 4 --max-minutes 15 --out resultado.jsonl [arquivos...]` roda os
+  arquivos em loop sob carga artificial (CPU + disco, no máximo metade dos núcleos; a máquina é compartilhada) e grava um
+  JSONL por execução. Rodadas de até 15 min; repita até somar o número de execuções desejado.
