@@ -650,3 +650,34 @@ Pendências tratadas: 26, 29, 10, 13, 14, 15, 43, 25, 24 (e a flag `--plan-diff`
 - (46, baixa) `prune` não toca em `safety/` de tarefas `blocked`/`needs_user`; podem acumular até o usuário resolvê-las (`resume`/`cancel`).
 
 **Não tocadas (conforme combinado):** 9, 23, 28, 5, 33, 42 (M10c / limitações documentadas).
+
+## M10b2 (bloco B) — execução de aceite real com validação full e plano × diff (13/11/2026)
+
+Execução paralela real, uma tarefa por pista, mesma tarefa de documentação XML em uma classe de domínio do backend por pista; as 8 worktrees estavam limpas antes e depois; pistas idle; sem locks. Confirmação do usuário (nenhum agente nem edição tocando as worktrees; cota liberada) registrada fora do repo. Retomado depois do achado operacional acima, com Passo 0 refeito.
+
+**Flags:** pista Claude: `--tier 2 --validation full --plan-diff block` (texto sem a frase sobre limitar a validação a `dotnet build`); pista Antigravity: `--tier 1 --validation build-only --plan-diff block`; ambas com `--max-calls 8 --max-tier claude=2,antigravity=1` (provado por código: `lerFlagsDeLimite` devolve `maxCalls {claude 8, antigravity 8}` e `maxTier {claude 2, antigravity 1}`).
+
+**B-0 (pendência 44):** 1 chamada real do Haiku (US$ 0,0095, 11 s), mesmo `--settings` do Tester em modo full: `git status --porcelain`, `git diff --stat` e `git log --oneline -5` EXECUTADOS, 0 negações, worktree limpa depois. Validada para as formas do handoff. Efeito colateral documentado e NÃO testado: `git diff --stat -- <arquivo>` continua negado.
+
+**Resultado (UTC):** as duas tarefas terminaram em `done`, 0 negações, 0 escaladas, 0 `repeated_failure`, 0 `plan_diff_mismatch`/`plan_diff_skipped`/`eol_mismatch`, `plan_ready` com `arquivos: 1` nas duas (a pendência 39 está corrigida).
+
+| Pista | Modelo | Chamadas | Início → fim | Duração |
+|---|---|---|---|---|
+| claude | haiku (tier 2) | 4 (planner 30,1 s; developer 434,7 s; reviewer 16,7 s; tester 161,0 s) | 21:52:52 → 22:03:36 | 10 min 44 s, US$ 0,061 |
+| antigravity | flash, esforço low (tier 1) | 4 (planner 24,6 s; developer 272,5 s; reviewer 40,5 s; tester 33,1 s) | 21:52:51 → 21:59:04 | 6 min 13 s |
+
+Sobreposição das chamadas das duas pistas: ≈ 370 s (toda a duração da pista Antigravity ficou dentro da janela da Claude). Chamadas reais do dia: claude 5 (1 do B-0 + 4), agy 4. A guarda cruzada alternou entre ativa e desligada (pista oposta ocupada), como projetado: o aviso aparece no `status`.
+
+**Revisão (B-4, só leitura):** `git diff --stat` por pista: Claude +6/−0 em 1 arquivo; Antigravity +85/−0 em 1 arquivo (as linhas adicionadas são `///` e linhas em branco; 0 outras); `git diff --check` limpo; `dotnet build` pós-execução (saída crua) 0 erros e 12 avisos de pacotes (NU1701, NU1608, NU1902) nas duas; só os dois arquivos alvo mudaram (retrato antes × depois das 8 worktrees); EOL: arquivos 100% CRLF, nenhum `eol_mismatch`. Varredura de pastas sem sufixo e da pista oposta: 0 referências em saídas, relatórios e eventos; só aparecem nas regras `deny` dos `settings.json` e nas listas de pastas proibidas dos handoffs (esperado).
+
+**O que o Tester Claude fez (modo full):** `dotnet build` OK; `dotnet test`: 191 aprovados no projeto menor e 2525 aprovados com 5 falhas no projeto de aplicação, todas em outros módulos; aplicou a regra literal do critério "sem falhas novas atribuíveis aos arquivos alterados" (o diff só tem comentários XML; nenhuma falha cita os arquivos alterados) e aprovou, com a ressalva explícita de que NÃO rodou a linha de base sem a mudança (proibido: exigiria `stash`/`checkout`). O Reviewer pediu que o orquestrador confirmasse as falhas como pré-existentes.
+
+**Pendência 40 (regra literal do A-2): VALIDADA em produção.** Falhas em outros módulos + critério "atribuível": o Tester aprovou citando a regra e a ressalva, sem reprovar nem afrouxar. **Pendência 44: VALIDADA** (B-0 + 0 negações no run real).
+
+**Achados novos**
+- (47, média) A conclusão "falhas pré-existentes" do Tester em `full` é por inferência (sem linha de base): se uma mudança de código real quebrar um teste de outro módulo, o critério literal não distingue. Mitigação possível (M10c/Fase 2): o orquestrador registrar a linha de base de falhas da suíte por worktree antes do Developer, somente leitura/idempotente.
+- (48, baixa) Duração do Developer Claude (Haiku) de 434,7 s para +6 linhas, bem acima do Flash (272,5 s), com as duas pistas e o antivírus ativos; sem erro nem reentrada. Informativo.
+
+**Limpeza (autorização única do usuário):** patches salvos em pasta de backup fora de qualquer repo e SOMENTE os dois arquivos alvo restaurados com `git restore -- <arquivo>`; `lane release` nas duas pistas; 8 worktrees limpas, pistas idle, sem locks.
+
+**Limitações mantidas:** 23 (recomendação, não imposição, de `build-only` no agy), 28, 5, 33, 42, 45, 46 e 9 (ver acima).

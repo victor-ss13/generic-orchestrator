@@ -324,3 +324,30 @@ Mesmo desenho das §14 e §15 (tarefas diferentes, um arquivo por pista, mesmo r
 - (41, informativa) O acompanhamento por script que lê os eventos do disco funcionou; mitiga a 38.
 
 **Qualidade (Flash):** conteúdo dos `<summary>` não revisado (o autor descartará as alterações); a revisão humana continua necessária.
+
+## M10b2 (bloco B): execução de aceite real, validação full + plano × diff (13/11/2026)
+
+**Resumo:** execução paralela real (uma tarefa de documentação XML por pista) terminou em `done` nas duas pistas, 0 negações, 0 violações de escopo, 0 escaladas, 0 `plan_diff_*`/`eol_mismatch`; build pós-execução 0 erros; só os dois arquivos alvo mudaram; as alterações foram descartadas só nesses dois arquivos depois de salvas em patch.
+
+**B-0 (pendência 44):** 1 chamada real do Haiku com o `--settings` do Tester em modo full: `git status --porcelain`, `git diff --stat` e `git log --oneline -5` executados, 0 negações. **Validada** para as formas do handoff (a forma `diff --stat -- <arquivo>` segue negada por desenho).
+
+**Concorrência (UTC, 13/11/2026; início → fim):**
+
+| Pista | Papel | Início | Fim | Duração |
+|---|---|---|---|---|
+| claude | planner | 21:52:52.273 | 21:53:22.399 | 30,1 s |
+| claude | developer | 21:53:22.722 | 22:00:37.478 | 434,7 s |
+| claude | reviewer | 22:00:38.414 | 22:00:55.162 | 16,7 s |
+| claude | tester | 22:00:55.525 | 22:03:36.585 | 161,0 s |
+| antigravity | planner | 21:52:51.901 | 21:53:16.521 | 24,6 s |
+| antigravity | developer | 21:53:16.859 | 21:57:49.349 | 272,5 s |
+| antigravity | reviewer | 21:57:50.887 | 21:58:31.357 | 40,5 s |
+| antigravity | tester | 21:58:31.653 | 21:59:04.737 | 33,1 s |
+
+Sobreposição ≈ 370 s. Chamadas reais do dia: claude 5 (haiku), agy 4 (flash, esforço low); custo Claude US$ 0,061 no run + US$ 0,0095 no B-0.
+
+**Validação full em produção:** o Tester Claude rodou `dotnet build` e `dotnet test`; 5 falhas em outros módulos; aplicou o critério literal "sem falha atribuível" e aprovou, com a ressalva de que a linha de base não foi rodada. **Pendência 40 validada.** Pendência 39 (contagem de arquivos do plano) confirmada corrigida: `plan_ready` com `arquivos: 1`.
+
+**Pastas sem sufixo (best-effort):** 0 referências em saídas, relatórios e eventos das duas pistas; só nas regras `deny` e nas listas de pastas proibidas dos handoffs.
+
+**Pendências novas:** (47, média) linha de base de falhas da suíte ausente no modo full (conclusão por inferência); (48, baixa) Developer Claude lento (434,7 s para +6 linhas), informativo.
