@@ -42,7 +42,7 @@ Aceite: `npm run build && npm test` verdes; `orchestra --help` lista os comandos
 
 - `config/schema.ts` (zod) para `defaults.json` e `orchestra.config.json`; `load.ts` faz merge (workspace sobrescreve defaults) e resolve caminhos absolutos.
 - Validações semânticas (ver `02` §3). Mensagens de erro claras em PT-BR.
-- `orchestra init` gera config de exemplo; `examples/genial-clin/orchestra.config.json` incluído.
+- `orchestra init` gera config de exemplo; `examples/monorepo-dotnet-angular/orchestra.config.json` incluído.
 - `orchestra doctor`: lê config, confere binários (`--version`), existência das worktrees, `git -C` ok, pistas limpas.
 
 Aceite: testes unitários (config válida/inválida); `doctor` roda contra o workspace real e relata corretamente.
@@ -100,7 +100,7 @@ Tester que edita produção → violação; sem violação → ok. Parser: casos
 
 Aceite: testes end-to-end com CLIs falsas: (a) aprovado de primeira; (b) Reviewer rejeita 2x e depois aprova; (c) Tester falha por produção → volta ao Developer → reinicia no Reviewer;
 (d) estoura 5 iterações → `blocked`; (e) violação de escopo → `needs_user`; (f) cota no tier 4 → fallback para Claude Sonnet com plano reaproveitado; (g) `--authorize` libera pasta compartilhada no handoff.
-Execução real supervisionada com uma tarefa trivial (tier 1 ou 2) no workspace GenialClin, **sem tocar pastas sem sufixo**.
+Execução real supervisionada com uma tarefa trivial (tier 1 ou 2) no workspace de exemplo, **sem tocar pastas sem sufixo**.
 
 ## M8 — Fila e duas pistas simultâneas
 
@@ -142,7 +142,7 @@ Aceite: **Definição de pronto** abaixo.
 3. Execução real supervisionada de pelo menos **uma tarefa por ferramenta** (uma na pista claude, uma na antigravity) e **uma execução com as duas pistas em paralelo**,
    com `summary.md` coerente e sem violações de escopo.
 4. Nenhum commit/push/reset/clean emitido pelo orquestrador (auditável: lista branca de `git`).
-5. Config de exemplo do GenialClin validada por `doctor`.
+5. Config de exemplo do monorepo .NET + Angular validada por `doctor`.
 6. Lista de pendências/divergências registrada em `docs/CHANGELOG-impl.md`.
 
 ## Estratégia de testes

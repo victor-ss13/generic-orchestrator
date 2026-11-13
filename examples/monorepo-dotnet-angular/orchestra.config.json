@@ -1,29 +1,29 @@
 {
   "$schema": "./node_modules/generic-orchestrator/schema.json",
-  "name": "genial-clin",
-  "root": "D:/Git/genial-clin",
+  "name": "exemplo-monorepo",
+  "root": "C:/work/exemplo",
   "stateDir": ".orchestra",
   "agentCwd": ".",
   "bins": { "claude": "claude", "agy": "agy" },
 
   "repos": {
     "backend": {
-      "shared": "genial-saude",
-      "worktrees": { "claude": "genial-saude-claude", "antigravity": "genial-saude-antigravity" }
+      "shared": "acme-api",
+      "worktrees": { "claude": "acme-api-claude", "antigravity": "acme-api-antigravity" }
     },
     "front": {
-      "shared": "genial-saude-front",
-      "worktrees": { "claude": "genial-saude-front-claude", "antigravity": "genial-saude-front-antigravity" }
+      "shared": "acme-web",
+      "worktrees": { "claude": "acme-web-claude", "antigravity": "acme-web-antigravity" }
     },
     "paciente": {
-      "shared": "genial-saude-paciente",
-      "worktrees": { "claude": "genial-saude-paciente-claude", "antigravity": "genial-saude-paciente-antigravity" }
+      "shared": "acme-portal",
+      "worktrees": { "claude": "acme-portal-claude", "antigravity": "acme-portal-antigravity" }
     },
     "worker": {
-      "shared": "genial-integracao-agendamento/GenialIntegracaoAgendamentos",
+      "shared": "acme-worker/Acme.Worker",
       "worktrees": {
-        "claude": "genial-integracao-agendamento-claude/GenialIntegracaoAgendamentos",
-        "antigravity": "genial-integracao-agendamento-antigravity/GenialIntegracaoAgendamentos"
+        "claude": "acme-worker-claude/Acme.Worker",
+        "antigravity": "acme-worker-antigravity/Acme.Worker"
       }
     }
   },
@@ -61,5 +61,5 @@
   "resources": { "migrations:backend": { "exclusive": true } },
   "schemaRepos": ["backend"],
 
-  "classifierContext": "Produto GenialClin: backend .NET 8/EF Core/DDD; frontends Angular 17 Material; worker de integração PostgreSQL. Migrations EF exigem lock."
+  "classifierContext": "Produto de exemplo: backend .NET 8/EF Core/DDD; frontends Angular 17 Material; worker de integração PostgreSQL. Migrations EF exigem lock."
 }

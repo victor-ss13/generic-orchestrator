@@ -52,8 +52,8 @@ const { classificar } = await dist('core/classifier.js');
 const { criarProviders } = await dist('providers/index.js');
 
 const scratch = mkdtempSync(join(tmpdir(), 'orch-cal-'));
-const exemplo = JSON.parse(readFileSync(join(RAIZ, 'examples', 'genial-clin', 'orchestra.config.json'), 'utf8'));
-exemplo.root = resolve(scratch).replace(/\\/g, '/'); // nunca o GenialClin real
+const exemplo = JSON.parse(readFileSync(join(RAIZ, 'examples', 'monorepo-dotnet-angular', 'orchestra.config.json'), 'utf8'));
+exemplo.root = resolve(scratch).replace(/\\/g, '/'); // nunca o workspace real
 writeFileSync(join(scratch, 'orchestra.config.json'), JSON.stringify(exemplo, null, 2));
 const cfg = await loadConfig(scratch);
 

@@ -18,6 +18,8 @@ tudo que é específico de um projeto vive em arquivos de configuração do *wor
 | 3 | `03-plano-fase-1.md` | **Marcos M0–M10 com critérios de aceite** (o roteiro de trabalho) |
 | 4 | `04-fase-2-worktrees-por-tarefa.md` | Evolução planejada (não implementar agora) |
 | 5 | `05-riscos-e-validacoes.md` | Incógnitas, como validar (script de sondagem) e planos B |
+| 6 | `06-guia-de-uso.md` | Guia de uso: instalação, init, doctor, run/queue, pistas, flags, prune, recuperação, primeira tarefa |
+| 7 | `07-seguranca.md` | Camadas de proteção, garantias e limitações conhecidas |
 
 ## Regras para quem implementa
 

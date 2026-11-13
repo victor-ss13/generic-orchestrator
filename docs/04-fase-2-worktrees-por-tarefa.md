@@ -10,7 +10,7 @@ Permitir **várias tarefas por ferramenta ao mesmo tempo**, cada uma em sua pró
 ## 2. Modelo
 
 - Cada tarefa cria, para cada repo lógico envolvido: `git worktree add ../<repo>-<tool>--<taskId> -b task/<taskId> <base>`
-  (ex.: `genial-saude-claude--20261109-ab12`).
+  (ex.: `acme-api-claude--20261109-ab12`).
 - `<base>` = branch base configurada por repo (`baseBranch`), atualizada pelo usuário.
 - Dependências por worktree: `npm ci` (front) / restore NuGet (cache global do NuGet já compartilha); opcional junction para `node_modules` com cuidado.
 - Ao concluir/cancelar: `git worktree remove` (com o resultado preservado conforme política abaixo).

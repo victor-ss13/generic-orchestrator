@@ -4,14 +4,14 @@
 
 - Usuário: o autor (escolheu TypeScript/Node para o orquestrador — C# foi considerado e rejeitado).
 - Recursos: **Claude Code** (plano Pro) e **Antigravity** (CLI `agy`, docs: https://antigravity.google/docs/cli/reference/).
-- Projeto inicial de uso: GenialClin, workspace em `D:\Git\genial-clin` (a raiz **não** é repositório git).
-  Sub-repositórios: `genial-saude` (.NET 8 / EF Core / SQL Server, DDD), `genial-saude-front` e `genial-saude-paciente`
-  (Angular 17 + Material), `genial-integracao-agendamento/GenialIntegracaoAgendamentos` (worker .NET com PostgreSQL de terceiros).
+- Projeto inicial de uso: um monorepo corporativo (o "projeto de referência"), workspace em `<workspace>` (a raiz **não** é repositório git).
+  Sub-repositórios: `acme-api` (.NET 8 / EF Core / SQL Server, DDD), `acme-web` e `acme-portal`
+  (Angular 17 + Material), `acme-worker/Acme.Worker` (worker .NET com PostgreSQL de terceiros).
 - O pipeline de 4 agentes **já está unificado** entre Claude e Antigravity (Claude = referência), com os mesmos relatórios e
   as mesmas linhas de status. Arquivos de referência no workspace (a sessão implementadora deve lê-los se tiver acesso):
   `CLAUDE.md`, `CLAUDE_INSTRUCTIONS.md`, `claude-agents/PIPELINE_RULES.md`, `claude-agents/prompts/*.md`,
   `AGENTS.md`, `.agents/AGENTS.md`, `.agents/skills/pipeline-*/SKILL.md`.
-- O orquestrador deve ser **genérico**: nada de "GenialClin" no código; o projeto entra por `orchestra.config.json`.
+- O orquestrador deve ser **genérico**: nada específico de um projeto no código; o projeto entra por `orchestra.config.json`.
 
 ## 2. Escada de modelos (6 níveis)
 
@@ -55,7 +55,7 @@ Os identificadores exatos de modelo para `--model` **não são conhecidos**; fic
 
 ## 5. Glossário
 
-- **Workspace**: pasta raiz com `orchestra.config.json` (ex.: `D:\Git\genial-clin`).
+- **Workspace**: pasta raiz com `orchestra.config.json` (ex.: `<workspace>`).
 - **Repo lógico**: item de `repos` (ex.: `backend`, `front`), com checkout compartilhado + uma worktree por pista.
 - **Pista (lane)**: canal de execução ligado a uma ferramenta; possui 1 worktree por repo lógico.
 - **Tier**: posição na escada de modelos (1–6).

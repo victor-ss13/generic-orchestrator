@@ -30,7 +30,7 @@ Princípio: **toda decisão é código**; as CLIs só executam prompts. Cada cha
 generic-orchestrator/
   package.json  tsconfig.json  vitest.config.ts  .gitignore  .editorconfig
   config/defaults.json                 # escada, timeouts, política de erros (genérico)
-  examples/genial-clin/orchestra.config.json
+  examples/monorepo-dotnet-angular/orchestra.config.json
   src/
     cli/        index.ts, commands/{init,doctor,probe,classify,run,queue,status,lane,logs}.ts
     config/     schema.ts (zod), load.ts (merge defaults + workspace), paths.ts

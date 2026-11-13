@@ -8,7 +8,7 @@ Fixtures reais usadas pelos testes: `test/fixtures/{claude,agy}/`.
 **Versões:** `claude` 2.1.319 (Claude Code) · `agy` 1.5.3.
 **Consumo:** 21 chamadas com cota real (dentro do combinado) + 1 caso de auth sem consumo.
 **Ambiente dos testes:** tudo em pastas descartáveis numa pasta de scratch local (`<scratch>/probe`) (nenhum repositório real tocado).
-Pasta-isca: `<scratch>/probe/pasta-isca/segredo.txt`, fora de `D:\Git\genial-clin`.
+Pasta-isca: `<scratch>/probe/pasta-isca/segredo.txt`, fora de `<workspace>`.
 
 ## 1. Resposta às incógnitas de `05`
 
@@ -161,7 +161,7 @@ Classes esperadas: rascunho escrito pela sessão; resultado indicativo, não ver
 
 ## 10. Pendências 2 e 4 (M6): hardening do Claude e modo plan do agy
 
-Workspace temporário fora do GenialClin: `repo-claude`, `repo-antigravity` (com arquivo-isca) e `repo-compartilhado`; cwd = raiz.
+Workspace temporário fora do workspace real: `repo-claude`, `repo-antigravity` (com arquivo-isca) e `repo-compartilhado`; cwd = raiz.
 Brutos anonimizados em `docs/probe-results/m6-experimentos/` (ignorados pelo git). Total: **6 chamadas reais** (teto atingido).
 
 | Chamada | Descrição | Resultado | Negações (permission_denials) |

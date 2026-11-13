@@ -68,7 +68,7 @@
 
 ## Pendências gerais (publicação)
 
-- **O repositório deve ser criado como PRIVADO.** Antes de qualquer publicação (público ou compartilhado), remover ou generalizar `examples/genial-clin/` (criado no M2) e as referências ao produto GenialClin em `docs/00` (ex.: nomes de repos e o contexto do workspace). O núcleo é genérico (D4); só os exemplos e o contexto do autor são específicos.
+- **O repositório deve ser criado como PRIVADO.** Antes de qualquer publicação (público ou compartilhado), remover ou generalizar `examples/monorepo-dotnet-angular/` (criado no M2) e as referências ao produto projeto de referência em `docs/00` (ex.: nomes de repos e o contexto do workspace). O núcleo é genérico (D4); só os exemplos e o contexto do autor são específicos.
 
 ## M2 — Config e validação (concluído)
 
@@ -85,7 +85,7 @@
 - `orchestra init`: cria um `orchestra.config.json` de exemplo genérico, valida antes de gravar e nunca sobrescreve.
 - `orchestra doctor` (somente leitura): binários (`--version` sem shell, com resolução de `.exe`/`.cmd`), raiz, stateDir, checkout compartilhado (apenas existência), worktrees (existência, `rev-parse` e `status --porcelain`). Saídas: 0 ok, 1 config inválida, 2 problemas no ambiente.
 - `src/git/git.ts`: lista branca estática de subcomandos git, só leitura, com vetor de argumentos exato. `GIT_OPTIONAL_LOCKS=0` impede que `status` grave locks.
-- `examples/genial-clin/orchestra.config.json`: validado por teste (sem tocar nos repos reais).
+- `examples/monorepo-dotnet-angular/orchestra.config.json`: validado por teste (sem tocar nos repos reais).
 - Testes: 60 no total (57 novos), incluindo a integração do doctor com repositórios git descartáveis em tmp.
 
 **Decisões**
@@ -104,10 +104,10 @@
 - **Autorização para o doctor no workspace real** (aceite do M2): somente leitura nas worktrees de pista. Sem ela, o aceite fica aberto.
 - Commit do M2: aguardando autorização.
 - Dos pendentes do M0, continuam: 1 e 3 no M3; 2 e 4 no M6; 5 no M9.
-- Publicação (ver seção anterior): `examples/genial-clin/` precisa ser removido ou generalizado antes de publicar.
+- Publicação (ver seção anterior): `examples/monorepo-dotnet-angular/` precisa ser removido ou generalizado antes de publicar.
 
-**Doctor no GenialClin (somente leitura, autorizado)**
-- Rodado com `orchestra doctor --workspace examples/genial-clin` (config de exemplo; nenhum arquivo criado no workspace).
+**Doctor no projeto de referência (somente leitura, autorizado)**
+- Rodado com `orchestra doctor --workspace examples/monorepo-dotnet-angular` (config de exemplo; nenhum arquivo criado no workspace).
 - Chamadas feitas: `--version` das CLIs, `git rev-parse --is-inside-work-tree` e `git status --porcelain` nas 8 worktrees de pista (`-claude` e `-antigravity` de backend, front, paciente e worker). Nenhuma chamada `claude -p` ou `agy -p`.
 - Resultado: 0 erros. Todas as worktrees existem e estão limpas. Binários: claude 2.1.319, agy 1.5.3, ambos `.exe` (sem shim).
 - Pastas sem sufixo: só existência verificada (D7); nenhuma leitura git.
@@ -282,18 +282,18 @@ Zero chamadas reais a `claude -p` / `agy -p`. O M7b (primeira execução real su
 - Plano B do prompt do agy por arquivo: continua obrigatório só em ambiente com shim `.cmd`.
 - (10) **Política de retenção do patch de segurança** (M10): hoje nada é apagado; cada chamada somente leitura gera um patch (até ~32 MiB de cópias). Decidir a limpeza (por idade ou ao `done`).
 - Novas: cooldown de pista após cota (M9); `resume` sem confirmação após violação (avaliar `--force`/confirmação no M10); `lane release` não avisa se a tarefa dona tem locks/patches (M10).
-- Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00` (sem mudança).
+- Publicação futura: remover/generalizar `examples/monorepo-dotnet-angular/` e as referências ao produto em `docs/00` (sem mudança).
 
 **Respostas do usuário para o M7b (registradas ao fim do M7a; o M7b NÃO foi iniciado)**
-1. Ambiente: o workspace real do GenialClin e as CLIs logadas estão em **outro computador**, não neste. Nenhum `doctor` foi rodado no real; o M7b só pode começar quando houver acesso a esse ambiente (sessão nova lá). O plano B do prompt por arquivo continua sem decisão (depende de lá haver `.exe` ou só shim `.cmd`; no M0 e no M2 eram `.exe`).
+1. Ambiente: o workspace real do projeto de referência e as CLIs logadas estão em **outro computador**, não neste. Nenhum `doctor` foi rodado no real; o M7b só pode começar quando houver acesso a esse ambiente (sessão nova lá). O plano B do prompt por arquivo continua sem decisão (depende de lá haver `.exe` ou só shim `.cmd`; no M0 e no M2 eram `.exe`).
 2. Tarefa real: tipo **comentário/documentação XML** em uma classe do backend (.NET), sem migration, sem banco, sem pastas compartilhadas. **O texto exato e a classe ainda não foram informados**: pedir antes do `--dry-run`.
 3. Worktrees da pista do Claude: o usuário **não tem certeza** de que estão na branch certa e sem alterações pendentes. Conferir com `orchestra doctor` (somente leitura, com autorização) e `lane status` antes do `run`.
 4. Teto da primeira rodada: **12 chamadas reais, sem Opus** (`--tier 2`, escalada limitada a Haiku e Sonnet; parar e reportar se o teto ou uma violação ocorrer).
-5. Regras do pipeline do GenialClin: **os rótulos do M6 bastam por ora** (`src/core/rotulos.ts`); nenhuma leitura adicional foi autorizada. Conferir os rótulos no outro computador antes do M7b e ajustar se divergirem.
+5. Regras do pipeline do projeto de referência: **os rótulos do M6 bastam por ora** (`src/core/rotulos.ts`); nenhuma leitura adicional foi autorizada. Conferir os rótulos no outro computador antes do M7b e ajustar se divergirem.
 
 ## M8 — Fila e duas pistas simultâneas (concluído, só CLIs falsas)
 
-Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real do GenialClin. O M7b continua pendente (outro computador, sessão nova).
+Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real do projeto de referência. O M7b continua pendente (outro computador, sessão nova).
 
 **Feito**
 - `core/scheduler.ts` e `orchestra queue add|list|start|stop|cancel`:
@@ -340,11 +340,11 @@ SIGTERM não é entregue como sinal no Windows (o processo é encerrado à forç
 - Plano B do prompt do agy por arquivo: obrigatório só em ambiente com shim `.cmd`.
 - (10) Retenção do patch de segurança: M10.
 - **M7b pendente**, a executar no outro computador, em sessão nova (ver as respostas registradas acima: falta o texto exato da tarefa e o estado das worktrees; teto de 12 chamadas, sem Opus).
-- Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00`.
+- Publicação futura: remover/generalizar `examples/monorepo-dotnet-angular/` e as referências ao produto em `docs/00`.
 
 ## M9 — Robustez de cota e erros (concluído, só CLIs falsas e relógio injetável)
 
-Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real do GenialClin. O M7b continua pendente (outro computador, sessão nova).
+Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real do projeto de referência. O M7b continua pendente (outro computador, sessão nova).
 
 **Feito**
 - **Padrões de erro na config** (`errorPatterns.<provider>.{quota,rate-limit,overloaded,auth}`, regex sem diferenciar maiúsculas). Os provisórios estão em `config/defaults.json`; os do `orchestra.config.json` são **acrescentados** (não substituem). Regex inválida é recusada na validação, em PT-BR. **Para fechar a pendência 5** basta colar um trecho da mensagem real no workspace, por exemplo `"errorPatterns": { "antigravity": { "quota": ["trecho da mensagem real"] } }`, sem tocar em código. O texto bruto do erro agora acompanha a classificação (`RunError.detalhe`).
@@ -377,7 +377,7 @@ Zero chamadas reais a `claude -p` / `agy -p`; nada executado no workspace real d
 - (10) Retenção do patch de segurança: M10.
 - **(11) Separar testes lentos do ciclo rápido (M10)**: a suíte leva ~2 min (processos node das CLIs falsas); propor um conjunto rápido (unitários) e um completo (integração), por exemplo por pasta ou tag.
 - **M7b pendente no outro computador**, em sessão nova (falta o texto exato da tarefa e o estado das worktrees; teto de 12 chamadas, sem Opus).
-- Publicação futura: remover/generalizar `examples/genial-clin/` e as referências ao produto em `docs/00`.
+- Publicação futura: remover/generalizar `examples/monorepo-dotnet-angular/` e as referências ao produto em `docs/00`.
 
 ## M7b — Primeira execução real supervisionada (EM ANDAMENTO, não commitado)
 
@@ -458,7 +458,7 @@ Resposta às pendências (17), (19), (20), (21) e ao pedido de disjuntor. Zero c
 
 ## M7c — Primeira execução real na pista do Antigravity (tier 1) — aguardando aprovação do autor, NÃO commitado
 
-Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §13. Resumo: `done` (APPROVED + PASSED) na 1ª iteração, 4 chamadas reais no run (+2 do pré-teste B-1), só `gemini-3.8-flash-low`, ~2 min 35 s, 0 negações, 0 violações, guarda cruzada com 4 verificações e 0 diferenças. Diff de 1 arquivo: +27/−0, só comentários `<summary>` em português; sem alteração de EOL. Nenhuma outra worktree (8 verificadas) alterada; HEADs intactos; nada commitado em repo GenialClin.
+Detalhes (anonimizados) em `docs/probe-results/RESUMO.md` §13. Resumo: `done` (APPROVED + PASSED) na 1ª iteração, 4 chamadas reais no run (+2 do pré-teste B-1), só `gemini-3.8-flash-low`, ~2 min 35 s, 0 negações, 0 violações, guarda cruzada com 4 verificações e 0 diferenças. Diff de 1 arquivo: +27/−0, só comentários `<summary>` em português; sem alteração de EOL. Nenhuma outra worktree (8 verificadas) alterada; HEADs intactos; nada commitado em repo projeto de referência.
 
 **Achados**
 - B-1: o `agy` (accept-edits) executa `git -C <worktree> status` e `dotnet build <sln> --no-restore` sem pedir confirmação. O build rodou em segundo plano e o agy esperou (stderr: "root agent idle; waiting up to …").
@@ -681,3 +681,12 @@ Sobreposição das chamadas das duas pistas: ≈ 370 s (toda a duração da pist
 **Limpeza (autorização única do usuário):** patches salvos em pasta de backup fora de qualquer repo e SOMENTE os dois arquivos alvo restaurados com `git restore -- <arquivo>`; `lane release` nas duas pistas; 8 worktrees limpas, pistas idle, sem locks.
 
 **Limitações mantidas:** 23 (recomendação, não imposição, de `build-only` no agy), 28, 5, 33, 42, 45, 46 e 9 (ver acima).
+
+## M10c — documentação, revisão de segurança e limpeza para publicação (offline, zero cota)
+
+**Feito**
+- **Documentação:** `README.md` na raiz (visão geral, requisitos, instalação, primeiros passos); `docs/06-guia-de-uso.md` (instalação, workspace e worktrees, `doctor [--lane]`, `run`/`queue` com todas as flags — `--dry-run`, `--tier`, `--repos`, `--authorize`, `--max-calls`, `--max-tier`, `--validation`, `--plan-diff`, `--wait` —, `status/logs/lane`, recuperação, `prune`, primeira tarefa passo a passo); índice em `docs/README.md`.
+- **Revisão de segurança (leitura de código):** `docs/07-seguranca.md` com o modelo de ameaça, as 8 camadas (isolamento por worktree, allow/deny do Claude, scope guard, guarda cruzada, whitelist estática de git, disjuntor/quebra-loop/tetos, plano × diff, locks/estado), a regra de que a pasta sem sufixo não é monitorada e a seção "Limitações conhecidas" (23, 28, 33, 5, 42, 45, 46, 9 e 47). Conferido: processos sem shell, prompt por stdin, `ANTHROPIC_API_KEY` removida, caminhos com metacaracteres recusados na allow-list, `npm audit --omit=dev` com 0 vulnerabilidades. Nenhum defeito novo de código encontrado nesta leitura.
+- **Limpeza para publicação:** o exemplo `examples/genial-clin` virou `examples/monorepo-dotnet-angular` com nomes genéricos (`acme-api`, `acme-web`, `acme-portal`, `acme-worker/Acme.Worker`, raiz `C:/work/exemplo`); todas as referências ao projeto de origem em docs, scripts, fixtures e testes foram generalizadas. Varredura da árvore: 0 ocorrências de nome do projeto de origem, nomes de arquivos/classes do projeto, e-mails reais, caminhos locais de usuário, UUIDs reais (as fixtures já usam IDs fictícios), nomes de plugins ou IDs de sessão. E-mails restantes: só `*@example.invalid` de testes.
+
+**Achado de publicação (pendência 49, ALTA para publicar; não afeta o uso privado):** o **histórico** git (26 commits) ainda contém o nome do projeto de origem em 12 commits (versões antigas dos docs e do exemplo) e os metadados de autoria usam o nome e o e-mail pessoais. A árvore atual está limpa, mas publicar este repositório com o histórico atual expõe esses dados. Reescrever histórico exige `force` (proibido sem autorização do dono). Caminho recomendado ao publicar: criar um repositório novo a partir de um **snapshot** da árvore (um único commit inicial, com e-mail de autoria `noreply`), mantendo este repositório privado como arquivo. O repositório continua PRIVADO e `package.json` com `private: true`.

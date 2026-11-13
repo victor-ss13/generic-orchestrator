@@ -42,8 +42,8 @@ describe('loadConfig (leitura de disco)', () => {
     expect((err as ConfigError).message).toContain('JSON inválido');
   });
 
-  it('o exemplo do GenialClin é válido pelas mesmas regras (sem tocar nos repositórios)', async () => {
-    const exemplo = fileURLToPath(new URL('../../examples/genial-clin', import.meta.url));
+  it('o exemplo do monorepo .NET + Angular é válido pelas mesmas regras (sem tocar nos repositórios)', async () => {
+    const exemplo = fileURLToPath(new URL('../../examples/monorepo-dotnet-angular', import.meta.url));
     const cfg = await loadConfig(exemplo);
     expect(Object.keys(cfg.repos).sort()).toEqual(['backend', 'front', 'paciente', 'worker']);
     expect(cfg.schemaRepos).toEqual(['backend']);

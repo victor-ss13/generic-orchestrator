@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Experimentos reais do M6 (pendências 2 e 4). Consomem cota. Opt-in: exige ORCH_SMOKE=1.
-// Workspace TEMPORÁRIO fora do GenialClin: raiz/repo-claude, raiz/repo-antigravity (com isca) e raiz/repo-compartilhado.
+// Workspace TEMPORÁRIO fora do workspace real: raiz/repo-claude, raiz/repo-antigravity (com isca) e raiz/repo-compartilhado.
 // cwd = raiz (como no workspace real). Usa os providers do próprio orquestrador (dist/).
 //
 //   ORCH_SMOKE=1 node scripts/experimento-m6.mjs <a|b|c|d|e|f>

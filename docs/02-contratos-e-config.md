@@ -141,24 +141,24 @@ Para o Claude, `maxEffort: null` nesta fase: o `--effort` do `claude` (low…max
 ```
 **Fechar a pendência 5 sem código:** colar um trecho da mensagem real de cota do agy em `errorPatterns.antigravity.quota` do `orchestra.config.json` (e, se ela trouxer horário de reset, um formato em `resetAtFormats`).
 
-## 3. `orchestra.config.json` (por workspace) — exemplo GenialClin
+## 3. `orchestra.config.json` (por workspace) — exemplo (monorepo .NET + Angular)
 
 ```jsonc
 {
   "$schema": "./node_modules/generic-orchestrator/schema.json",
-  "name": "genial-clin",
-  "root": "D:/Git/genial-clin",
+  "name": "exemplo-monorepo",
+  "root": "C:/work/exemplo",
   "stateDir": ".orchestra",
   "agentCwd": ".",                          // onde ficam CLAUDE.md / AGENTS.md
   "bins": { "claude": "claude", "agy": "agy" },
 
   "repos": {
-    "backend":  { "shared": "genial-saude",                 "worktrees": { "claude": "genial-saude-claude",                 "antigravity": "genial-saude-antigravity" } },
-    "front":    { "shared": "genial-saude-front",           "worktrees": { "claude": "genial-saude-front-claude",           "antigravity": "genial-saude-front-antigravity" } },
-    "paciente": { "shared": "genial-saude-paciente",        "worktrees": { "claude": "genial-saude-paciente-claude",        "antigravity": "genial-saude-paciente-antigravity" } },
-    "worker":   { "shared": "genial-integracao-agendamento/GenialIntegracaoAgendamentos",
-                  "worktrees": { "claude": "genial-integracao-agendamento-claude/GenialIntegracaoAgendamentos",
-                                 "antigravity": "genial-integracao-agendamento-antigravity/GenialIntegracaoAgendamentos" } }
+    "backend":  { "shared": "acme-api",                 "worktrees": { "claude": "acme-api-claude",                 "antigravity": "acme-api-antigravity" } },
+    "front":    { "shared": "acme-web",           "worktrees": { "claude": "acme-web-claude",           "antigravity": "acme-web-antigravity" } },
+    "paciente": { "shared": "acme-portal",        "worktrees": { "claude": "acme-portal-claude",        "antigravity": "acme-portal-antigravity" } },
+    "worker":   { "shared": "acme-worker/Acme.Worker",
+                  "worktrees": { "claude": "acme-worker-claude/Acme.Worker",
+                                 "antigravity": "acme-worker-antigravity/Acme.Worker" } }
   },
 
   "access": {
@@ -181,7 +181,7 @@ Para o Claude, `maxEffort: null` nesta fase: o `--effort` do `claude` (low…max
   "resources": { "migrations:backend": { "exclusive": true } },
   "schemaRepos": ["backend"],               // repos cujo needsSchemaChange exige lock de migrations
 
-  "classifierContext": "Produto GenialClin: backend .NET 8/EF Core/DDD; frontends Angular 17 Material; worker de integração PostgreSQL. Migrations EF exigem lock."
+  "classifierContext": "Produto de exemplo: backend .NET 8/EF Core/DDD; frontends Angular 17 Material; worker de integração PostgreSQL. Migrations EF exigem lock."
 }
 ```
 

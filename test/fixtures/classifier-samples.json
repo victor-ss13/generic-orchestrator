@@ -1,5 +1,5 @@
 {
-  "_nota": "10 tarefas de exemplo para o M4. O 'tierEsperado' é um RASCUNHO do autor, a ser revisado; serve para medir o acerto do classificador (Flash real) quando autorizado. Nomes de repos seguem o exemplo do GenialClin.",
+  "_nota": "10 tarefas de exemplo para o M4. O 'tierEsperado' é um RASCUNHO do autor, a ser revisado; serve para medir o acerto do classificador (Flash real) quando autorizado. Nomes de repos seguem o exemplo do monorepo .NET + Angular.",
   "tarefas": [
     { "id": 1, "descricao": "Ajustar a cor do botão de login no front (um arquivo de estilo).", "tierEsperado": 1, "repos": ["front"] },
     { "id": 2, "descricao": "Corrigir um typo no título da tela de agendamento no front.", "tierEsperado": 1, "repos": ["front"] },

@@ -2,7 +2,7 @@ import { basename, resolve } from 'node:path';
 
 /**
  * Gera o orchestra.config.json de exemplo para `init`. Genérico: nomes de exemplo
- * (`app`) e textos a preencher. O exemplo do GenialClin fica em examples/.
+ * (`app`) e textos a preencher. O exemplo do monorepo .NET + Angular fica em examples/.
  */
 export function buildTemplate(workspaceDir: string): Record<string, unknown> {
   const root = resolve(workspaceDir).replace(/\\/g, '/');
