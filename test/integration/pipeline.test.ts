@@ -136,8 +136,12 @@ describe('(a) aprovado de primeira', () => {
       const proibidos = [amb.wt(repo, 'antigravity'), amb.shared(repo)];
       for (const p of proibidos) expect(settings.permissions.deny).toContain(`Read(${caminhoParaRegra(p)}/**)`);
     }
-    expect(settings.permissions.deny.some((r) => r.includes('-claude'))).toBe(false); // a própria pista não é negada
-    if (process.platform === 'win32') expect(settings.permissions.deny.every((r) => /^(Read|Edit|Write)\(\/\/[a-z]\//.test(r))).toBe(true);
+    // as regras de CAMINHO (Read/Edit/Write) não negam a própria pista; as de Bash (`git diff/log --output`, pendência 25)
+    // citam a worktree da própria pista de propósito
+    const denyDeCaminho = settings.permissions.deny.filter((r) => /^(Read|Edit|Write)\(/.test(r));
+    expect(denyDeCaminho.some((r) => r.includes('-claude'))).toBe(false); // a própria pista não é negada
+    if (process.platform === 'win32') expect(denyDeCaminho.every((r) => /^(Read|Edit|Write)\(\/\/[a-z]\//.test(r))).toBe(true);
+    expect(settings.permissions.deny.filter((r) => r.startsWith('Bash(')).every((r) => /--output:\*\)$/.test(r))).toBe(true);
   });
 });
 

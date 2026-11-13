@@ -10,7 +10,8 @@ export function registerStatus(program: Command): void {
     .argument('[id]', 'id de uma tarefa (opcional)')
     .option('--workspace <dir>', 'pasta do workspace (padrão: diretório atual)')
     .option('--json', 'saída em JSON')
-    .action(async (id: string | undefined, opts: { workspace?: string; json?: boolean }) => {
+    .option('--all', 'inclui os registros de dry-run (ocultos por padrão)')
+    .action(async (id: string | undefined, opts: { workspace?: string; json?: boolean; all?: boolean }) => {
       const cfg = await carregarConfig(opts.workspace);
       if (!cfg) return;
       if (id) {
@@ -24,9 +25,9 @@ export function registerStatus(program: Command): void {
         return;
       }
       if (opts.json) {
-        process.stdout.write(JSON.stringify(await listarTarefas(cfg.stateDir), null, 2) + '\n');
+        process.stdout.write(JSON.stringify((await listarTarefas(cfg.stateDir)).filter((t) => opts.all || !t.dryRun), null, 2) + '\n');
         return;
       }
-      process.stdout.write((await linhasStatus(cfg)).join('\n') + '\n');
+      process.stdout.write((await linhasStatus(cfg, Date.now(), { todas: opts.all === true })).join('\n') + '\n');
     });
 }

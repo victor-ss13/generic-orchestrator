@@ -35,7 +35,8 @@
 
   "routing": { "maxTierByLane": { "claude": 2, "antigravity": 1 } },
   "limits": { "maxRealCallsPerRun": { "claude": 12, "antigravity": 12 } },
-  "pipeline": { "planDiffCheck": "warn" },
+  "pipeline": { "planDiffCheck": "warn", "eolCheck": true },
+  "retention": { "dryRunDays": 7, "safetyPatchDays": 30 },
 
   "roles": {
     "planner": {

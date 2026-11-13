@@ -95,6 +95,10 @@ export interface Tarefa {
   fila?: boolean;
   /** Arquivos previstos no PLANO (seções alterar/criar), normalizados; base do aviso de sobreposição. */
   arquivosPrevistos?: string[];
+  /** Os mesmos caminhos como o PLANO os escreveu (caixa original), para exibição e plano × diff (pendência 43). */
+  arquivosPrevistosOriginais?: string[];
+  /** Plano × diff deste run (`--plan-diff`); ausente = `pipeline.planDiffCheck` da config. Persistido: o `resume` o preserva. */
+  planDiffCheck?: 'warn' | 'block' | 'off';
   /** Avisos informativos (sobreposição com outra tarefa ativa). Nunca bloqueiam. */
   avisos?: string[];
   /** Um papel com escrita (Developer/Tester) já rodou: a worktree pode ter alterações da própria tarefa (resume). */

@@ -5,6 +5,7 @@ import { registerInit } from './commands/init.js';
 import { registerLane } from './commands/lane.js';
 import { registerLogs } from './commands/logs.js';
 import { registerProbe } from './commands/probe.js';
+import { registerPrune } from './commands/prune.js';
 import { registerQueue } from './commands/queue.js';
 import { registerResume } from './commands/resume.js';
 import { registerRun } from './commands/run.js';
@@ -32,6 +33,7 @@ export function createProgram(): Command {
   registerLogs(program);
   registerLane(program);
   registerResume(program);
+  registerPrune(program);
 
   return program;
 }

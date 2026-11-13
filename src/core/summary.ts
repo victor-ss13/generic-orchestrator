@@ -58,6 +58,7 @@ export function montarResumo(args: {
     );
   }
   out.push(`- Iteração: ${t.iteration ?? '-'}; último status — review: ${t.lastStatus?.review ?? '-'}, test: ${t.lastStatus?.test ?? '-'}`);
+  if (t.planDiffCheck) out.push(`- Plano × diff: ${t.planDiffCheck} (flag do run)`);
   if (t.validacao) out.push(`- Validação: ${t.validacao}${t.validacao === 'build-only' ? ' (dotnet test negado na pista Claude; só recomendação na pista do Antigravity)' : ''}`);
   out.push(`- Uso: ${t.usage?.calls ?? 0} chamada(s); custo de lista informado pelas CLIs: US$ ${(t.usage?.costUsd ?? 0).toFixed(4)} (não é o consumo do plano)`);
   const reais = t.chamadasReais;
@@ -155,6 +156,8 @@ export async function escreverResumo(cfg: ResolvedConfig, taskId: string, detalh
       avisos.push(`VIOLAÇÃO DE ESCOPO: ${JSON.stringify(e.violacoes)}${e.patch ? ` — patch de segurança: ${String(e.patch)}` : ''}`);
     } else if (e.event === 'tier_ceiling' || e.event === 'call_cap_reached' || e.event === 'repeated_failure') {
       avisos.push(`Parada por limite (${e.event}): ${JSON.stringify(e)}`);
+    } else if (e.event === 'eol_mismatch') {
+      avisos.push(`EOL (iteração ${String(e.iter)}): ${String(e.arquivo)} usa ${String(e.esperado)}, mas ${String(e.divergentes)} de ${String(e.adicionadas)} linha(s) adicionada(s) usam o outro`);
     } else if (e.event === 'plan_diff_mismatch') {
       avisos.push(`Plano × diff (iteração ${String(e.iter)}, modo ${String(e.modo)}): fora do plano: ${JSON.stringify(e.extras)}; previstos e não alterados: ${JSON.stringify(e.faltando)}`);
     } else if (e.event === 'migration_sem_lock_no_plano' || e.event === 'migration_sem_repo_de_schema') {

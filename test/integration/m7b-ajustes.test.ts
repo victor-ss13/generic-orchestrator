@@ -5,7 +5,7 @@ import { executarRun, retomarTarefa } from '../../src/core/run.js';
 import { lerEventos, pastaTarefa } from '../../src/core/state.js';
 import { linhasStatus } from '../../src/core/visao.js';
 import type { DepsPipeline } from '../../src/core/pipeline.js';
-import { caminhoParaRegra } from '../../src/providers/hardening.js';
+import { avaliarComandoBash, caminhoParaRegra, DIFF_EXATOS, LOG_EXATOS } from '../../src/providers/hardening.js';
 import { resumirNegacoes } from '../../src/providers/claude.js';
 import {
   criarAmbiente,
@@ -98,11 +98,16 @@ describe('allow-list com caminho fixado, PowerShell bloqueado e handoff (CLIs fa
     const wtLib = barras(amb.wt('lib', 'claude'));
     expect(wtApp + wtLib).not.toMatch(/\s/); // o esperado abaixo assume caminhos sem espaço
     const slnApp = `${wtApp}/App.sln`;
-    const git = (w: string) => [`Bash(git -C ${w} status:*)`, `Bash(git -C ${w} diff:*)`, `Bash(git -C ${w} log:*)`];
+    const git = (w: string) => [
+      `Bash(git -C ${w} status:*)`,
+      ...DIFF_EXATOS.map((d) => `Bash(git -C ${w} diff${d ? ' ' + d : ''})`),
+      ...LOG_EXATOS.map((l) => `Bash(git -C ${w} log ${l})`),
+    ];
     const esperadoGit = [...git(wtApp), ...git(wtLib)];
     const esperadoDotnet = [`Bash(dotnet build ${slnApp}:*)`, `Bash(dotnet test ${slnApp}:*)`];
 
     const esperadoDeny: string[] = [];
+    for (const w of [wtApp, wtLib]) esperadoDeny.push(`Bash(git -C ${w} diff --output:*)`, `Bash(git -C ${w} log --output:*)`); // pendência 25
     for (const repo of ['app', 'lib'] as const) {
       for (const p of [amb.wt(repo, 'antigravity'), amb.shared(repo)]) {
         const alvo = caminhoParaRegra(p);
@@ -131,7 +136,7 @@ describe('allow-list com caminho fixado, PowerShell bloqueado e handoff (CLIs fa
       const formas = handoff.split('\n').filter((l) => /^ {2}- (git -C|dotnet )/.test(l)).map((l) => l.slice(4));
       expect(formas.length, papel).toBe(dotnet ? 8 : 6);
       for (const f of formas) {
-        expect(j.permissions.allow.some((r) => f.startsWith(r.slice('Bash('.length, -':*)'.length))), `${papel}: ${f}`).toBe(true);
+        expect(avaliarComandoBash(j.permissions.allow, j.permissions.deny, f), `${papel}: ${f}`).toBe('permitido');
       }
       expect(handoff.includes('dotnet build'), papel).toBe(dotnet);
       // o handoff não promete PowerShell nem comandos fora da allow-list
@@ -146,7 +151,7 @@ describe('allow-list com caminho fixado, PowerShell bloqueado e handoff (CLIs fa
     expect(t.status).toBe('done');
     const porPapel = Object.fromEntries((await amb.chamadas()).map((c) => [c.papel, c]));
     const j = JSON.parse(await readFile(porPapel.developer!.settings!, 'utf8')) as { permissions: { allow: string[] } };
-    expect(j.permissions.allow).toHaveLength(3); // só git do `lib`; `lib` não tem solution
+    expect(j.permissions.allow).toHaveLength(1 + DIFF_EXATOS.length + LOG_EXATOS.length); // só git do `lib` (status + formas exatas de diff/log); `lib` não tem solution
     expect(j.permissions.allow.every((r) => r.includes(barras(amb.wt('lib', 'claude'))))).toBe(true);
   });
 

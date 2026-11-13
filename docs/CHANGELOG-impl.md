@@ -621,3 +621,32 @@ Pendências tratadas: 30, 12, 11 (B1-1) e 39, 18 (B1-2). Nenhuma chamada real; n
 **Defeitos e pendências novas (para o M10b2)**
 - (42, baixa) A carga do loop de intermitência não reproduz a carga de um `ng build` completo: o "antes" deu 0%. Se a intermitência voltar na suíte completa, medir de novo com a carga real.
 - (43, baixa) `arquivosPrevistos` guarda os caminhos normalizados em minúsculas (`normalizarCaminhoPrevisto`); o plano × diff relê o plano para exibir os nomes originais, mas o campo persistido continua em minúsculas.
+
+## Achado operacional (12–13/11)
+
+Em 12–13/11, worktrees com sufixo apareceram com trabalho real e commits de origem externa (não do orquestrador); o bloco B do M10b2 (execução de aceite real) foi adiado até as pistas voltarem a ficar limpas. Nada foi tocado nessas worktrees. Ao retomar: refazer o Passo 0 inteiro (repo, 8 worktrees limpas e nas branches certas, pistas idle, sem locks, alvos sem `///`) e pedir NOVA confirmação do usuário com todos os campos preenchidos.
+
+## M10b2 (bloco A) — limpeza, doctor por pista, regra --output e EOL (offline, CLIs falsas, zero cota)
+
+Pendências tratadas: 26, 29, 10, 13, 14, 15, 43, 25, 24 (e a flag `--plan-diff`). Zero chamadas reais; nenhuma worktree tocada. Testes novos: 58 (`test/unit/m10b2-units`, `test/unit/m10b2-itens`, `test/integration/m10b2`); 42 deles falham no código anterior (o resto são controles e funções puras). Testes antigos da allow-list foram atualizados para o novo formato.
+
+**Feito**
+- **A-1 (26):** a mensagem final do dry-run não imprime mais o caminho de `summary.md`. Decisão: NÃO imprimir (o dry-run não executa pipeline, não há o que resumir; gerar um resumo vazio criaria um arquivo sem informação e mais ruído). Execuções reais continuam com o caminho.
+- **A-2 (29, 10):** dry-run já gravava `dryRun: true`; `status` (texto e `--json`) esconde esses registros com aviso da quantidade, `status --all` mostra. Novo `orchestra prune`: prévia por padrão, `--apply` apaga; retenção `retention.dryRunDays` (7) e `retention.safetyPatchDays` (30), com `--dry-run-days`/`--patch-days`. Proteções: nunca tarefa não terminal (`blocked`/`needs_user` incluídos), nem tarefa que segura pista, nem link simbólico, nem caminho real fora de `runs/`; revalidação imediata antes de apagar; registro em `prune.log`.
+- **A-3 (13, 14):** `doctor --lane` verifica só binário e worktrees da pista pedida (teste: com a worktree da oposta AUSENTE, `--lane claude` não acusa nada e sem `--lane` acusa erro). `lane status` sem argumento continua mostrando as duas pistas (testado); com pista, lê só ela.
+- **A-4 (15, 43):** removido o laço duplicado de avisos em `core/visao.ts`; `arquivosPrevistosOriginais` guarda a caixa original (o evento `plan_diff_mismatch` e o aviso usam o original).
+- **A-5 (25):** whitelist estática recusa `--out…`; allow-list efetiva do Claude com `diff`/`log` em formas exatas (sem curinga) + `deny` de `--output`; validador atualizado. Testes de negação cobrem `--output file`, `--output=file`, abreviações e posições (`diff --stat --output=…`, `log -p --output …`), com um repositório descartável provando que o arquivo não é criado.
+- **A-6 (24):** handoff do Developer manda preservar o EOL; `eol_mismatch` (aviso, sem bloquear; `pipeline.eolCheck`) quando linhas adicionadas usam EOL diferente do resto do arquivo. Limites documentados em `docs/01`.
+- **A-7:** `--plan-diff warn|block|off` em `run` e `queue add`; persistido, preservado no `resume`, mostrado no resumo.
+
+**Decisões**
+- Allow-list exata para `diff`/`log` (em vez de prefixo + `deny`): um `deny` por prefixo não cobre `--output` depois de outra opção; a forma exata elimina a classe inteira. Custo: formas fora da lista são negadas.
+- `prune` só trata `dry-run` e `safety`; `blocked`/`needs_user` ficam protegidos mesmo velhos (podem ser retomados).
+- `lane status` sem argumento mantém as duas pistas (a pendência 14 vira documentação + teste).
+
+**Pendências novas (para o M10c)**
+- (44, média) Validar em produção que a CLI do Claude casa as regras EXATAS de `git diff`/`git log` como o esperado (a avaliação dos testes é aproximada): na primeira execução real do bloco B, conferir 0 negações nos comandos das formas do handoff.
+- (45, baixa) Com `core.autocrlf` ligado, linhas que o git considera inalteradas depois da normalização escapam da detecção de EOL (limite documentado).
+- (46, baixa) `prune` não toca em `safety/` de tarefas `blocked`/`needs_user`; podem acumular até o usuário resolvê-las (`resume`/`cancel`).
+
+**Não tocadas (conforme combinado):** 9, 23, 28, 5, 33, 42 (M10c / limitações documentadas).

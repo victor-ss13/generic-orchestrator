@@ -42,3 +42,7 @@ tudo que é específico de um projeto vive em arquivos de configuração do *wor
 - Intermitência: `npm run flaky -- --runs 30 --workers 4 --max-minutes 15 --out resultado.jsonl [arquivos...]` roda os
   arquivos em loop sob carga artificial (CPU + disco, no máximo metade dos núcleos; a máquina é compartilhada) e grava um
   JSONL por execução. Rodadas de até 15 min; repita até somar o número de execuções desejado.
+
+## Limpeza do estado (prune)
+
+`orchestra prune` (prévia) e `orchestra prune --apply` limpam, SÓ dentro de `<stateDir>/runs`, os registros de dry-run e os patches de segurança antigos de tarefas terminais (política em `retention` do config; `--dry-run-days` e `--patch-days` sobrepõem). Nada de tarefa não terminal é apagado; o que foi apagado fica em `<stateDir>/prune.log`. `orchestra status --all` mostra os dry-runs, que ficam escondidos por padrão.

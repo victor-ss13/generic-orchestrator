@@ -53,6 +53,7 @@ import {
 } from './state.js';
 import { normalizarCaminhoPrevisto, registrarSobreposicoes } from './overlap.js';
 import { arquivosAlteradosDaPista, compararPlanoDiff, prefixosDasWorktrees } from './plano-diff.js';
+import { verificarEolDaWorktree } from './eol.js';
 import { escreverResumo } from './summary.js';
 
 /** TTL dos locks de recurso de uma tarefa: o dono morto já os torna órfãos; o TTL só cobre pids reaproveitados. */
@@ -498,7 +499,7 @@ class Pipeline {
         timeoutMs,
         negarCaminhos: this.negarCaminhos(t),
         ferramentasNegadas: ferramentasNegadasDoPapel(papel),
-        ...(comandos ? { permitirComandos: comandos.regras } : {}),
+        ...(comandos ? { permitirComandos: comandos.regras, negarComandos: comandos.negar } : {}),
         rawDir: join(this.dirIter(iter), 'raw'),
         rawName: nomeRaw,
         ...(this.deps.signal ? { signal: this.deps.signal } : {}),
@@ -977,9 +978,10 @@ class Pipeline {
     if (migracao && locks.length === 0) {
       await this.evento('migration_sem_repo_de_schema', { aviso: 'o plano indica migration, mas nenhum repo da tarefa está em schemaRepos; nenhum lock adquirido' });
     }
-    const previstos = lido.ok ? [...new Set([...lido.caminhosAlterar, ...lido.caminhosCriar].map(normalizarCaminhoPrevisto))] : [];
+    const originais = lido.ok ? [...new Set([...lido.caminhosAlterar, ...lido.caminhosCriar])] : [];
+    const previstos = [...new Set(originais.map(normalizarCaminhoPrevisto))];
     await this.persistir(
-      { stage: 'developer', iteration: 1, locksNecessarios: locks, reviewValid: false, arquivosPrevistos: previstos },
+      { stage: 'developer', iteration: 1, locksNecessarios: locks, reviewValid: false, arquivosPrevistos: previstos, arquivosPrevistosOriginais: originais },
       { event: 'plan_ready', migration: migracao, locks, arquivos: previstos.length },
     );
     // Advisory: avisa (status e summary.md), nunca bloqueia.
@@ -1030,7 +1032,27 @@ class Pipeline {
       { stage: proxima, reviewValid },
       { event: 'developer_done', iter, producao: p.producao, arquivos: p.arquivos, migracao: p.valor.migracao, proxima },
     );
+    await this.verificarEol(await this.ler(), iter);
     return this.verificarPlanoDiff(await this.ler(), iter);
+  }
+
+  /**
+   * Política de EOL (pendência 24): avisa (`eol_mismatch`, sem bloquear) quando as linhas adicionadas pelo Developer usam
+   * EOL diferente das linhas intactas do arquivo. Somente leitura; falha de leitura não derruba a tarefa.
+   */
+  private async verificarEol(t: Tarefa, iter: number): Promise<void> {
+    if (!this.cfg.pipeline.eolCheck) return;
+    const lane = t.route!.lane;
+    const envolvidos = Object.values(this.cfg.repos).filter((r) => !t.repos || t.repos.length === 0 || t.repos.includes(r.name));
+    for (const r of envolvidos) {
+      let achados;
+      try {
+        achados = await verificarEolDaWorktree(r.worktrees[lane]);
+      } catch {
+        continue;
+      }
+      for (const a of achados) await this.evento('eol_mismatch', { iter, repo: r.name, ...a });
+    }
   }
 
   /**
@@ -1038,11 +1060,14 @@ class Pipeline {
    * evento e leva a lista ao Reviewer; `block` para a tarefa (a etapa seguinte já está gravada: `resume` segue para ela).
    */
   private async verificarPlanoDiff(t: Tarefa, iter: number): Promise<Desfecho | undefined> {
-    const modo = this.cfg.pipeline.planDiffCheck;
+    const modo = t.planDiffCheck ?? this.cfg.pipeline.planDiffCheck; // `--plan-diff` do run vence a config
     if (modo === 'off') return undefined;
-    const plano = await this.lerPlano();
-    const lido = plano ? extrairPlano(plano, this.cfg.planSections) : undefined;
-    const previstos = lido?.ok ? [...new Set([...lido.caminhosAlterar, ...lido.caminhosCriar])] : [];
+    let previstos = t.arquivosPrevistosOriginais;
+    if (previstos === undefined) {
+      const plano = await this.lerPlano();
+      const lido = plano ? extrairPlano(plano, this.cfg.planSections) : undefined;
+      previstos = lido?.ok ? [...new Set([...lido.caminhosAlterar, ...lido.caminhosCriar])] : [];
+    }
     const lane = t.route!.lane;
     const alterados = await arquivosAlteradosDaPista(this.cfg, lane, t.repos);
     const r = compararPlanoDiff({ previstos, alterados, prefixos: prefixosDasWorktrees(this.cfg, lane, t.repos), testPathGlobs: this.cfg.testPathGlobs });

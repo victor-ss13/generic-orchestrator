@@ -29,10 +29,13 @@ export function detalhePista(lane: ProviderId, estado: EstadoPista, tarefas: Tar
 }
 
 /** Linhas do `orchestra status`: pistas e tarefas recentes. Recupera órfãos antes de mostrar. */
-export async function linhasStatus(cfg: ResolvedConfig, agoraMs: number = Date.now()): Promise<string[]> {
+export async function linhasStatus(cfg: ResolvedConfig, agoraMs: number = Date.now(), opts: { todas?: boolean } = {}): Promise<string[]> {
   await recuperarInterrompidas(cfg);
   const pistas = await lerPistas(cfg);
-  const tarefas = await listarTarefas(cfg.stateDir);
+  const todas = await listarTarefas(cfg.stateDir);
+  // Registros de dry-run (pendência 29) ficam escondidos por padrão: `--all` os mostra.
+  const tarefas = opts.todas ? todas : todas.filter((t) => !t.dryRun);
+  const ocultos = todas.length - tarefas.length;
   const out: string[] = ['Pistas:'];
   for (const p of PROVIDERS) out.push(`  ${ROTULO_PISTA[p].padEnd(12)}${detalhePista(p, pistas.lanes[p], tarefas, agoraMs)}`);
   out.push('', 'Tarefas recentes:');
@@ -41,9 +44,9 @@ export async function linhasStatus(cfg: ResolvedConfig, agoraMs: number = Date.n
     const motivo = t.motivo ? ` [${t.motivo}]` : '';
     out.push(`  ${t.id}  ${t.status.padEnd(12)}${motivo}  ${t.description}`);
     for (const a of t.avisos ?? []) out.push(`      ⚠ ${a}`);
-    for (const a of t.avisos ?? []) out.push(`      ⚠ ${a}`);
     for (const l of linhasNegacoes(t)) out.push(l);
   }
+  if (ocultos > 0) out.push('', `  (${ocultos} registro(s) de dry-run oculto(s); use --all para mostrar, ou "orchestra prune" para limpar)`);
   return out;
 }
 

@@ -13,6 +13,7 @@ export const ARQUIVOS_LENTOS = [
   'test/integration/m10a.test.ts',
   'test/integration/m10a2.test.ts',
   'test/integration/m10b1.test.ts',
+  'test/integration/m10b2.test.ts',
   'test/integration/m9.test.ts',
   'test/integration/scheduler.test.ts',
   'test/integration/m7b-ajustes.test.ts',

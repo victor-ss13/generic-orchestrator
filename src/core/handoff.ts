@@ -175,6 +175,17 @@ export function secaoPlanoDiff(pd: PlanDiff | null | undefined): string[] {
   ];
 }
 
+/**
+ * Política de fim de linha (pendência 24), só no Developer: preservar o EOL do arquivo. O orquestrador avisa
+ * (`eol_mismatch`, sem bloquear) se as linhas adicionadas divergem do resto do arquivo.
+ */
+export function secaoEol(papel: PapelPipeline): string[] {
+  if (papel !== 'developer') return [];
+  return [
+    'Fim de linha (EOL): preserve o fim de linha de cada arquivo existente. Se o arquivo usa CRLF, toda linha que você adicionar deve terminar em CRLF; se usa LF, em LF. Não converta o arquivo inteiro. O orquestrador compara o EOL das linhas adicionadas com o das linhas intactas e registra o aviso eol_mismatch (não bloqueia).',
+  ];
+}
+
 function linhaAutorizacoes(e: EntradasHandoff): string {
   if (e.autorizacoes.length === 0) return 'nenhuma';
   return e.autorizacoes.map((repo) => `${repo} → ${e.cfg.repos[repo]?.shared ?? '?'}: "autorizado pelo usuário na tarefa ${e.taskId}"`).join('; ');
@@ -208,6 +219,7 @@ export function montarHandoff(e: EntradasHandoff): HandoffMontado {
     ...secaoComandos(e.comandos),
     ...secaoComandosRecomendados(e.comandosRecomendados),
     ...secaoValidacao(e.validacao, e.lane, e.papel),
+    ...secaoEol(e.papel),
     ...(e.papel === 'reviewer' ? secaoPlanoDiff(e.planDiff) : []),
     ...(e.papel === 'planner' ? secaoCriteriosVerificaveis(e.comandosDoTester) : []),
     ...(e.papel === 'tester' ? secaoRegraLiteral() : []),

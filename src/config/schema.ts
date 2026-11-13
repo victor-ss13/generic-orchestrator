@@ -76,6 +76,18 @@ const pipelineSchema = z
      * handoff do Reviewer; `block`: `needs_user: plan_diff_mismatch`; `off`: não compara.
      */
     planDiffCheck: z.enum(['warn', 'block', 'off']),
+    /** Avisa (`eol_mismatch`, sem bloquear) quando linhas adicionadas pelo Developer usam EOL diferente do resto do arquivo. */
+    eolCheck: z.boolean(),
+  })
+  .strict();
+
+/** Retenção do estado do orquestrador (`orchestra prune`): só registros de dry-run e patches de segurança de tarefas terminais. */
+const retentionSchema = z
+  .object({
+    /** Idade mínima, em dias, para um registro de dry-run ser apagado pelo `prune --apply`. */
+    dryRunDays: z.number().int().min(0),
+    /** Idade mínima, em dias, para um patch de segurança de tarefa terminal ser apagado. */
+    safetyPatchDays: z.number().int().min(0),
   })
   .strict();
 
@@ -162,6 +174,7 @@ export const defaultsSchema = z
     routing: routingSchema,
     pipeline: pipelineSchema,
     limits: limitsSchema,
+    retention: retentionSchema,
     timeouts: timeoutsSchema,
     quota: quotaSchema,
     retries: retriesSchema,
@@ -237,6 +250,7 @@ export const workspaceSchema = z
       .optional(),
     pipeline: pipelineSchema.partial().optional(),
     limits: limitsSchema.partial().optional(),
+    retention: retentionSchema.partial().optional(),
     timeouts: timeoutsSchema.partial().optional(),
     quota: quotaSchema.partial().optional(),
     retries: retriesSchema.partial().optional(),

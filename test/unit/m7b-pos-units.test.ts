@@ -6,6 +6,8 @@ import { secaoComandos } from '../../src/core/handoff.js';
 import { caminhosDeLista, caminhosDoPlano, criteriosEmAberto, ehMarcadorVazio, planoIndicaMigration } from '../../src/core/parsers.js';
 import {
   caminhoParaComando,
+  DIFF_EXATOS,
+  LOG_EXATOS,
   comandosDoPapel,
   ferramentasNegadasDoPapel,
   gerarSettingsHardening,
@@ -19,11 +21,13 @@ const WT = 'D:\\ws\\app-claude';
 const SLN = 'D:\\ws\\app-claude\\App.sln';
 
 describe('allow-list: comandosDoPapel (caminho fixado na regra)', () => {
-  const git = [
-    'Bash(git -C D:/ws/app-claude status:*)',
-    'Bash(git -C D:/ws/app-claude diff:*)',
-    'Bash(git -C D:/ws/app-claude log:*)',
+  // status por prefixo; diff e log só em formas EXATAS (pendência 25: --output grava arquivo)
+  const regrasGit = (w: string) => [
+    `Bash(git -C ${w} status:*)`,
+    ...DIFF_EXATOS.map((d) => `Bash(git -C ${w} diff${d ? ' ' + d : ''})`),
+    ...LOG_EXATOS.map((l) => `Bash(git -C ${w} log ${l})`),
   ];
+  const git = regrasGit('D:/ws/app-claude');
   it('developer e tester: git de leitura da worktree + dotnet build/test da solution absoluta', () => {
     for (const papel of ['developer', 'tester'] as const) {
       const c = comandosDoPapel(papel, { worktrees: [WT], solucoes: [SLN] });
@@ -46,14 +50,14 @@ describe('allow-list: comandosDoPapel (caminho fixado na regra)', () => {
   });
   it('uma regra por worktree da tarefa; sem solution não há dotnet', () => {
     const c = comandosDoPapel('developer', { worktrees: [WT, 'D:\\ws\\lib-claude'], solucoes: [] });
-    expect(c.regras).toHaveLength(6);
-    expect(c.regras.filter((r) => r.includes('lib-claude'))).toHaveLength(3);
+    expect(c.regras).toHaveLength(2 * git.length);
+    expect(c.regras.filter((r) => r.includes('lib-claude'))).toHaveLength(git.length);
     expect(c.regras.some((r) => r.includes('dotnet'))).toBe(false);
   });
   it('nunca um git -C genérico: toda regra de git tem o caminho concreto e só status, diff ou log', () => {
     for (const papel of PAPEIS) {
       for (const r of comandosDoPapel(papel, { worktrees: [WT], solucoes: [SLN] }).regras.filter((x) => x.includes('git'))) {
-        expect(r, r).toMatch(/^Bash\(git -C D:\/ws\/app-claude (status|diff|log):\*\)$/);
+        expect(r, r).toMatch(/^Bash\(git -C D:\/ws\/app-claude (status:\*|diff( [-\w ]+)?|log --oneline( -\d+)?)\)$/);
       }
     }
   });
@@ -104,8 +108,9 @@ describe('allow-list: trava (validarAllowBash)', () => {
   });
   it.each([
     'Bash(git -C D:/x status:*)',
-    'Bash(git -C D:/x diff:*)',
-    'Bash(git -C D:/x log:*)',
+    'Bash(git -C D:/x diff)',
+    'Bash(git -C D:/x diff --stat)',
+    'Bash(git -C D:/x log --oneline -5)',
     'Bash(git -C "D:/meu ws/x" status:*)',
     'Bash(dotnet build D:/x/X.sln:*)',
     'Bash(dotnet test D:/x/X.sln:*)',
@@ -141,7 +146,7 @@ describe('comandosParaTarefa e seção "Comandos permitidos"', () => {
     expect(c.regras.filter((r) => r.includes('lib-claude'))).toHaveLength(0);
     expect(c.regras.some((r) => r.endsWith('/app-claude/src/App.sln:*)'))).toBe(true);
     const todos = comandosParaTarefa(cfg, 'claude', undefined, 'developer')!;
-    expect(todos.regras.filter((r) => r.includes('lib-claude'))).toHaveLength(3); // lib sem solution: só git
+    expect(todos.regras.filter((r) => r.includes('lib-claude'))).toHaveLength(1 + DIFF_EXATOS.length + LOG_EXATOS.length); // lib sem solution: só git
   });
   it('seção do handoff: formas exatas, uma por linha; vazia sem comandos', () => {
     expect(secaoComandos(undefined)).toEqual([]);

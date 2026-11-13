@@ -66,12 +66,17 @@
     "maxIterations": 5,
     "strictAcceptanceCriteria": true,
     "planDiffCheck": "warn",
+    "eolCheck": true,
     "unverifiableCriteriaPatterns": ["\\bBOM\\b","\\bbytes?\\b","encoding|codifica[cç][aã]o","\\bUTF-?8\\b","\\bCRLF\\b|fim de linha|\\bEOL\\b"]
   },
   "limits": {
     "maxPermissionDenialsPerIteration": 3,
     "maxRepeatedFailure": 2,
     "maxRealCallsPerRun": {}
+  },
+  "retention": {
+    "dryRunDays": 7,
+    "safetyPatchDays": 30
   },
   "timeouts": {
     "plannerMs": 900000,

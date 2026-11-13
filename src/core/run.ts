@@ -43,6 +43,23 @@ export interface OpcoesRun {
   maxTier?: PorFerramenta;
   /** Modo de validação (`--validation`); ausente = `full` (comportamento anterior). */
   validacao?: ModoValidacao;
+  /** Plano × diff deste run (`--plan-diff`); sobrepõe `pipeline.planDiffCheck`. */
+  planDiff?: ModoPlanDiff;
+}
+
+export const MODOS_PLAN_DIFF = ['warn', 'block', 'off'] as const;
+export type ModoPlanDiff = (typeof MODOS_PLAN_DIFF)[number];
+
+/** Texto da flag `--plan-diff` em modo; UsoInvalido (exit 1) se não for `warn`, `block` nem `off`. */
+export function lerFlagPlanDiff(valor: string | undefined): ModoPlanDiff | undefined {
+  if (valor === undefined) return undefined;
+  if ((MODOS_PLAN_DIFF as readonly string[]).includes(valor)) return valor as ModoPlanDiff;
+  throw new UsoInvalido(`--plan-diff: valor inválido "${valor}" (use ${MODOS_PLAN_DIFF.join(', ')})`);
+}
+
+/** Plano × diff gravado na tarefa (ausente = vale a config). */
+export function planDiffDoRun(o: Pick<OpcoesRun, 'planDiff'>): { planDiffCheck?: ModoPlanDiff } {
+  return o.planDiff ? { planDiffCheck: o.planDiff } : {};
 }
 
 /** Texto da flag `--validation` em modo; UsoInvalido (exit 1) se não for `build-only` nem `full`. */
@@ -128,7 +145,8 @@ export function mensagemFinal(t: Tarefa, cfg: Pick<ResolvedConfig, 'stateDir'>):
     }
     linhas.push(`Depois de resolver: orchestra resume ${t.id}`);
   }
-  linhas.push(`Resumo: ${join(pasta, 'summary.md')}`);
+  // Dry-run não gera summary.md (pendência 26): não imprime o caminho de um arquivo que não existe.
+  if (!t.dryRun) linhas.push(`Resumo: ${join(pasta, 'summary.md')}`);
   return linhas;
 }
 
@@ -176,6 +194,7 @@ export async function executarRun(cfg: ResolvedConfig, opts: OpcoesRun, deps: De
     wait: opts.wait === true,
     ...limitesDoRun(opts),
     ...validacaoDoRun(opts),
+    ...planDiffDoRun(opts),
     ...(opts.repos && opts.repos.length > 0 ? { repos: [...new Set(opts.repos)], reposOrigem: 'usuario' as const } : {}),
   });
   if (opts.dryRun) {

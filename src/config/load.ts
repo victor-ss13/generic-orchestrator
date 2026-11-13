@@ -51,6 +51,7 @@ export interface ResolvedConfig {
   routing: DefaultsConfig['routing'];
   pipeline: DefaultsConfig['pipeline'];
   limits: DefaultsConfig['limits'];
+  retention: DefaultsConfig['retention'];
   timeouts: DefaultsConfig['timeouts'];
   quota: DefaultsConfig['quota'];
   retries: DefaultsConfig['retries'];
@@ -148,6 +149,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     ...mesclar(defaults.limits, ws.limits),
     maxRealCallsPerRun: { ...defaults.limits.maxRealCallsPerRun, ...ws.limits?.maxRealCallsPerRun },
   };
+  const retention = mesclar(defaults.retention, ws.retention);
   const timeouts = mesclar(defaults.timeouts, ws.timeouts);
   const quota = mesclar(defaults.quota, ws.quota);
   const retries = mesclar(defaults.retries, ws.retries);
@@ -208,6 +210,7 @@ export function resolveConfig(raw: unknown, defaults: DefaultsConfig, configPath
     routing,
     pipeline,
     limits,
+    retention,
     timeouts,
     quota,
     retries,

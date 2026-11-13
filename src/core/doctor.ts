@@ -3,7 +3,7 @@ import { stat } from 'node:fs/promises';
 import { gitReadonly } from '../git/git.js';
 import { resolveBinary } from '../providers/bin.js';
 import type { ResolvedConfig } from '../config/load.js';
-import { PROVIDERS } from '../config/schema.js';
+import { PROVIDERS, type ProviderId } from '../config/schema.js';
 
 export type Nivel = 'ok' | 'aviso' | 'erro';
 
@@ -37,17 +37,21 @@ async function existeDiretorio(caminho: string): Promise<boolean> {
  * D7 (estrito): pastas compartilhadas (sem sufixo) não recebem nenhuma chamada git, nem leitura.
  * Só se verifica se a pasta existe. Worktrees de pista são lidas com git somente-leitura.
  * Nada é criado nem alterado: o doctor não cria stateDir nem worktrees.
+ *
+ * Com `lane` (pendência 13), só a pista pedida é verificada: o binário dela e as worktrees dela; nada da pista oposta é
+ * lido nem listado (isolamento entre pistas durante uma execução real).
  */
 export async function runDoctor(
   cfg: ResolvedConfig,
-  opts: { versao?: (caminho: string) => Promise<string> } = {},
+  opts: { versao?: (caminho: string) => Promise<string>; lane?: ProviderId } = {},
 ): Promise<Verificacao[]> {
   const versao = opts.versao ?? versaoDoBinario;
+  const pistas: readonly ProviderId[] = opts.lane ? [opts.lane] : PROVIDERS;
   const out: Verificacao[] = [];
 
   // 1. Binários das CLIs
   const rotulos: Record<(typeof PROVIDERS)[number], string> = { claude: 'Claude Code', antigravity: 'Antigravity (agy)' };
-  for (const provider of PROVIDERS) {
+  for (const provider of pistas) {
     const bin = provider === 'claude' ? cfg.bins.claude : cfg.bins.agy;
     const titulo = `${rotulos[provider]}: binário "${bin}"`;
     const resolvido = await resolveBinary(bin);
@@ -95,7 +99,7 @@ export async function runDoctor(
         : { nivel: 'erro', titulo: `${repo.name}: checkout compartilhado`, detalhe: `não encontrado: ${repo.shared}` },
     );
 
-    for (const provider of PROVIDERS) {
+    for (const provider of pistas) {
       const wt = repo.worktrees[provider];
       const titulo = `${repo.name}: worktree ${provider}`;
       if (!(await existeDiretorio(wt))) {

@@ -31,6 +31,8 @@ export interface RunRequest {
   ferramentasNegadas?: string[];
   /** Regras de Bash permitidas ao papel (`permissions.allow` do --settings), ex.: `Bash(dotnet build:*)`. Só o Claude aplica. */
   permitirComandos?: string[];
+  /** Regras de Bash negadas (`permissions.deny`), ex.: `git diff --output…`. Só o Claude aplica. */
+  negarComandos?: string[];
   /** Pasta onde o stdout/stderr brutos são gravados. */
   rawDir: string;
   /** Prefixo dos arquivos brutos, por exemplo `iter-01-developer`. */

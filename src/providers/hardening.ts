@@ -92,10 +92,14 @@ export function validarAllowBash(regras: readonly string[]): void {
     if (!m) return recusar('fora do formato Bash(...)');
     const inner = m[1]!;
     if (BASH_PROIBIDO.some((p) => p.test(esqueleto(inner)))) return recusar('comando proibido');
+    // `git diff`/`git log` aceitam `--output=<arquivo>` (grava em disco; pendência 25). Nenhuma regra de allow pode citar
+    // `--out…` e diff/log só podem ser liberados em FORMA EXATA (sem curinga `:*`), para que nada seja acrescentado ao comando.
+    if (/--out/i.test(inner)) return recusar('opção --output grava arquivo');
     const git = /^git(?:\s+-C\s+("[^"]*"|\S+))?\s+([a-z-]+)/i.exec(inner);
     const dotnet = /^dotnet\s+([a-z-]+)\s+("[^"]*"|\S+)/i.exec(inner);
     if (git) {
       if (!(GIT_LEITURA as readonly string[]).includes(git[2]!.toLowerCase())) recusar('git só de leitura: status, diff ou log');
+      if (['diff', 'log'].includes(git[2]!.toLowerCase()) && /:\*$/.test(inner)) recusar('git diff/log só em forma exata, sem curinga (a opção --output grava arquivo)');
     } else if (dotnet) {
       if (!(DOTNET_PERMITIDO as readonly string[]).includes(dotnet[1]!.toLowerCase())) recusar('dotnet só build ou test');
     } else {
@@ -114,7 +118,14 @@ export interface ContextoComandos {
 export interface ComandosDoPapel {
   regras: string[];
   formas: string[];
+  /** Regras `deny` de Bash (ex.: `git diff --output…`), além das de caminho. */
+  negar: string[];
 }
+
+/** Variações de `git diff` liberadas em forma EXATA (nenhum argumento pode ser acrescentado, nem `--output`). */
+export const DIFF_EXATOS = ['', '--stat', '--shortstat', '--name-only', '--name-status', '--check', '--stat HEAD', '--name-only HEAD'] as const;
+/** Variações de `git log` liberadas em forma EXATA. */
+export const LOG_EXATOS = ['--oneline', '--oneline -1', '--oneline -3', '--oneline -5', '--oneline -10', '--oneline -20'] as const;
 
 /** Caminho no formato de comando: barras normais e, se tiver espaço, entre aspas duplas. Recusa metacaracteres de shell. */
 export function caminhoParaComando(caminho: string): string {
@@ -131,9 +142,14 @@ export function caminhoParaComando(caminho: string): string {
 export function comandosDoPapel(papel: PapelClaude, ctx: ContextoComandos): ComandosDoPapel {
   const regras: string[] = [];
   const formas: string[] = [];
+  const negar: string[] = [];
   for (const w of ctx.worktrees) {
     const c = caminhoParaComando(w);
-    regras.push(`Bash(git -C ${c} status:*)`, `Bash(git -C ${c} diff:*)`, `Bash(git -C ${c} log:*)`);
+    // status: por prefixo (não há opção que grave arquivo); diff e log: só as formas exatas; `--output` negado por garantia.
+    regras.push(`Bash(git -C ${c} status:*)`);
+    for (const d of DIFF_EXATOS) regras.push(`Bash(git -C ${c} diff${d ? ' ' + d : ''})`);
+    for (const l of LOG_EXATOS) regras.push(`Bash(git -C ${c} log ${l})`);
+    negar.push(`Bash(git -C ${c} diff --output:*)`, `Bash(git -C ${c} log --output:*)`);
     formas.push(`git -C ${c} status --porcelain`, `git -C ${c} diff --stat`, `git -C ${c} log --oneline -5`);
   }
   if (papel === 'developer' || papel === 'tester') {
@@ -144,13 +160,33 @@ export function comandosDoPapel(papel: PapelClaude, ctx: ContextoComandos): Coma
     }
   }
   validarAllowBash(regras);
-  return { regras, formas };
+  return { regras, formas, negar };
+}
+
+/**
+ * Avaliação APROXIMADA de um comando Bash contra as regras (semântica da CLI, assumida): `deny` vence `allow`; regra
+ * `Bash(prefixo:*)` casa o comando igual ao prefixo ou começando por "prefixo "; regra sem `:*` casa só o comando exato.
+ * Serve aos testes de negação (a CLI real é a autoridade; o scope guard detecta o efeito em disco).
+ */
+export function avaliarComandoBash(allow: readonly string[], deny: readonly string[], comando: string): 'permitido' | 'negado' {
+  const casa = (regra: string): boolean => {
+    const m = /^Bash\((.*)\)$/s.exec(regra);
+    if (!m) return false;
+    const corpo = m[1]!;
+    if (corpo.endsWith(':*')) {
+      const prefixo = corpo.slice(0, -2);
+      return comando === prefixo || comando.startsWith(prefixo + ' ');
+    }
+    return comando === corpo;
+  };
+  if (deny.some(casa)) return 'negado';
+  return allow.some(casa) ? 'permitido' : 'negado';
 }
 
 /** JSON de `--settings` (conteúdo do arquivo gerado por run): `allow` de Bash do papel + `deny` de caminhos. */
-export function gerarSettingsHardening(caminhosNegados: string[], permitirComandos: string[] = []): string {
+export function gerarSettingsHardening(caminhosNegados: string[], permitirComandos: string[] = [], negarComandos: string[] = []): string {
   validarAllowBash(permitirComandos);
-  const deny = regrasDeny(caminhosNegados);
+  const deny = [...regrasDeny(caminhosNegados), ...new Set(negarComandos)];
   const permissions = permitirComandos.length > 0 ? { allow: [...new Set(permitirComandos)], deny } : { deny };
   return JSON.stringify({ permissions }, null, 2) + '\n';
 }

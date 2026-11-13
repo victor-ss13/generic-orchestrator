@@ -30,8 +30,17 @@ export class GitNaoPermitidoError extends Error {
   }
 }
 
+/**
+ * `--output` (e `--output=<arquivo>`, e qualquer abreviação `--out…`) faz `git diff`/`git log` GRAVAR em disco: nunca
+ * passa, mesmo que um dia entre na lista exata por engano (pendência 25).
+ */
+export function temOpcaoDeSaida(args: readonly string[]): boolean {
+  return args.some((a) => /^--out/i.test(a));
+}
+
 /** Lança se o vetor de argumentos não for exatamente um dos permitidos. */
 export function assertGitReadonly(args: readonly string[]): void {
+  if (temOpcaoDeSaida(args)) throw new GitNaoPermitidoError(args);
   const ok = PERMITIDOS.some((p) => p.length === args.length && p.every((x, i) => x === args[i]));
   if (!ok) throw new GitNaoPermitidoError(args);
 }

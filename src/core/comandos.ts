@@ -28,7 +28,7 @@ export function comandosParaTarefa(
   });
   // build-only: `dotnet test` sai da allow-list (regras do --settings) E das formas do handoff, geradas juntas.
   if (validacao === 'build-only') {
-    return { regras: c.regras.filter((r) => !r.startsWith('Bash(dotnet test ')), formas: c.formas.filter((f) => !f.startsWith('dotnet test ')) };
+    return { regras: c.regras.filter((r) => !r.startsWith('Bash(dotnet test ')), formas: c.formas.filter((f) => !f.startsWith('dotnet test ')), negar: c.negar };
   }
   return c;
 }

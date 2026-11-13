@@ -7,7 +7,7 @@ import { adquirirLock, lerLock, liberarLock, lockOrfao, processoVivo } from './l
 import { esperarPadrao, type DepsPipeline } from './pipeline.js';
 import { recuperarInterrompidas } from './recovery.js';
 import { resolverRota } from './router.js';
-import { classificarERotear, continuarTarefa, limitesDoRun, UsoInvalido, validacaoDoRun, validarOpcoesRun, type OpcoesRun } from './run.js';
+import { classificarERotear, continuarTarefa, limitesDoRun, planDiffDoRun, UsoInvalido, validacaoDoRun, validarOpcoesRun, type OpcoesRun } from './run.js';
 import {
   atualizarTarefa,
   criarTarefa,
@@ -54,6 +54,7 @@ export async function adicionarNaFila(cfg: ResolvedConfig, opts: OpcoesRun): Pro
       dryRun: false,
       ...limitesDoRun(opts),
       ...validacaoDoRun(opts),
+      ...planDiffDoRun(opts),
       ...(opts.repos && opts.repos.length > 0 ? { repos: [...new Set(opts.repos)], reposOrigem: 'usuario' as const } : {}),
     },
     'queued_by_user',

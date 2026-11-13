@@ -159,7 +159,7 @@ export function criarProviderClaude(bin: string, prefixo: string[] = [], padroes
         if ((req.negarCaminhos && req.negarCaminhos.length > 0) || (req.permitirComandos && req.permitirComandos.length > 0)) {
           mkdirSync(req.rawDir, { recursive: true });
           settingsPath = join(req.rawDir, `${req.rawName}.settings.json`);
-          writeFileSync(settingsPath, gerarSettingsHardening(req.negarCaminhos ?? [], req.permitirComandos ?? []), 'utf8');
+          writeFileSync(settingsPath, gerarSettingsHardening(req.negarCaminhos ?? [], req.permitirComandos ?? [], req.negarComandos ?? []), 'utf8');
         }
         args = argsClaude(req, settingsPath);
       } catch (e) {
