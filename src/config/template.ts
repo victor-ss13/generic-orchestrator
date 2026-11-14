@@ -23,7 +23,8 @@ export function buildTemplate(workspaceDir: string): Record<string, unknown> {
         worktrees: { claude: 'app-claude', antigravity: 'app-antigravity' },
       },
     },
-    access: { sharedRequiresAuthorization: true, forbidOppositeSuffix: true },
+    access: { sharedRequiresAuthorization: true, forbidOppositeSuffix: true, crossLaneGuard: true },
+    laneBranches: { claude: 'tasks/claude', antigravity: 'tasks/antigravity' },
     roles: {
       planner: papel('Leia e siga CLAUDE.md (papel Planner). Descreva aqui as regras do projeto.', 'Atue como Planner conforme AGENTS.md.'),
       developer: papel('Atue como Developer conforme as instruções do projeto.', 'Atue como Developer conforme AGENTS.md.'),

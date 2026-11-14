@@ -30,8 +30,10 @@
 
   "access": {
     "sharedRequiresAuthorization": true,
-    "forbidOppositeSuffix": true
+    "forbidOppositeSuffix": true,
+    "crossLaneGuard": true
   },
+  "laneBranches": { "claude": "tasks/claude", "antigravity": "tasks/antigravity" },
 
   "routing": { "maxTierByLane": { "claude": 2, "antigravity": 1 } },
   "limits": { "maxRealCallsPerRun": { "claude": 12, "antigravity": 12 } },

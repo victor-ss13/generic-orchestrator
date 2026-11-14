@@ -20,6 +20,7 @@ tudo que é específico de um projeto vive em arquivos de configuração do *wor
 | 5 | `05-riscos-e-validacoes.md` | Incógnitas, como validar (script de sondagem) e planos B |
 | 6 | `06-guia-de-uso.md` | Guia de uso: instalação, init, doctor, run/queue, pistas, flags, prune, recuperação, primeira tarefa |
 | 7 | `07-seguranca.md` | Camadas de proteção, garantias e limitações conhecidas |
+| 8 | `08-referencia-cli.md` | `--help` real de todos os comandos (GERADO por `scripts/gerar-referencia-cli.mjs`; um teste confere) |
 
 ## Regras para quem implementa
 

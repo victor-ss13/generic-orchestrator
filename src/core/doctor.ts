@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import { gitReadonly } from '../git/git.js';
 import { resolveBinary } from '../providers/bin.js';
+import { buildCommand } from '../providers/process.js';
 import type { ResolvedConfig } from '../config/load.js';
 import { PROVIDERS, type ProviderId } from '../config/schema.js';
 
@@ -13,13 +14,23 @@ export interface Verificacao {
   detalhe?: string;
 }
 
-/** Executa `<bin> --version` sem shell e devolve a primeira linha da saída. */
-export function versaoDoBinario(caminho: string, timeoutMs = 20_000): Promise<string> {
+/**
+ * Executa `<bin> --version` e devolve a primeira linha da saída. Usa a mesma montagem de comando das chamadas reais
+ * (`buildCommand`): executáveis rodam direto e shims `.cmd`/`.bat` (instalação via npm no Windows) passam pelo cmd.exe;
+ * sem isso o Node recusa o shim com `spawn EINVAL`.
+ */
+export async function versaoDoBinario(caminho: string, timeoutMs = 20_000): Promise<string> {
+  const linha = await buildCommand(caminho, ['--version']);
   return new Promise((resolve, reject) => {
-    execFile(caminho, ['--version'], { timeout: timeoutMs, windowsHide: true }, (err, stdout, stderr) => {
-      if (err) reject(new Error(stderr.trim() || err.message));
-      else resolve(stdout.trim().split(/\r?\n/)[0] ?? '');
-    });
+    execFile(
+      linha.file,
+      linha.args,
+      { timeout: timeoutMs, windowsHide: true, windowsVerbatimArguments: linha.windowsVerbatimArguments },
+      (err, stdout, stderr) => {
+        if (err) reject(new Error(stderr.trim() || err.message));
+        else resolve(stdout.trim().split(/\r?\n/)[0] ?? '');
+      },
+    );
   });
 }
 
@@ -63,7 +74,7 @@ export async function runDoctor(
       out.push({
         nivel: 'aviso',
         titulo,
-        detalhe: `resolvido para shim ${resolvido.path}; execução via cmd.exe será tratada no M3`,
+        detalhe: `resolvido para shim ${resolvido.path}; a execução passa pelo cmd.exe`,
       });
     }
     try {

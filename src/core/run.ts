@@ -133,7 +133,7 @@ export function mensagemFinal(t: Tarefa, cfg: Pick<ResolvedConfig, 'stateDir'>):
   else if (t.status === 'done') linhas.push('Concluída: REVIEW STATUS: APPROVED e TEST STATUS: PASSED. As alterações estão na worktree da pista, para você revisar e commitar.');
   if (t.status === 'waiting_lane') {
     if (t.detalhe) linhas.push(t.detalhe);
-    linhas.push('Estacionada: a pista não está disponível (' + (t.motivo ?? 'ocupada') + '). Libere-a ou espere o cooldown; depois use "orchestra resume ' + t.id + '" (ou --wait).');
+    linhas.push('Estacionada: a pista não está disponível (' + (t.motivo ?? 'ocupada') + '). Resolva o motivo (worktree suja: commite ou descarte as alterações; cooldown: espere; pista presa por tarefa interrompida: "orchestra lane release <pista>") e use "orchestra resume ' + t.id + '" (ou --wait).');
   }
   if (t.status === 'waiting_lock') linhas.push('Estacionada: lock de recurso em uso. Rode "orchestra resume ' + t.id + '" quando for liberado (ou use --wait).');
   if (t.status === 'needs_user' || t.status === 'blocked' || t.status === 'failed') {
