@@ -351,3 +351,52 @@ Sobreposição ≈ 370 s. Chamadas reais do dia: claude 5 (haiku), agy 4 (flash,
 **Pastas sem sufixo (best-effort):** 0 referências em saídas, relatórios e eventos das duas pistas; só nas regras `deny` e nas listas de pastas proibidas dos handoffs.
 
 **Pendências novas:** (47, média) linha de base de falhas da suíte ausente no modo full (conclusão por inferência); (48, baixa) Developer Claude lento (434,7 s para +6 linhas), informativo.
+
+## 17. Consolidação do aceite da Fase 1 (dados do M10b2 bloco B, pendências abertas e consumo total)
+
+**17.1 Resultado do `dotnet test` do Tester Claude (modo full, M10b2 bloco B).** Projeto de testes menor: 191 aprovados, 0 com falha, 1 ignorado. Projeto de testes da camada de aplicação: 2525 aprovados, **5 com falha**, 8 ignorados. As 5 falhas estão em módulos sem relação com o arquivo alterado (período, exportação, importação, regras de internação e busca por datas); nenhuma cita o arquivo alterado nem a pasta dele. O Tester aplicou o critério literal "sem falhas novas atribuíveis aos arquivos alterados": conferiu por `git diff --stat` que o diff tinha só comentários XML (+6/−0, 1 arquivo), concluiu que as falhas não eram atribuíveis e aprovou (TEST STATUS: PASSED), registrando a ressalva de que NÃO rodou a linha de base sem a mudança (proibido: exigiria `stash`/`checkout`). A conclusão "pré-existente" é, portanto, inferência (pendência 47).
+
+**17.2 Validação das pendências no bloco B.** 39 (contagem de arquivos do plano): `plan_ready.arquivos = 1` nas duas pistas, corrigida. 40 (regra literal do critério "atribuível"): exercida em produção com falhas de outros módulos, aprovada com a ressalva acima, validada. 44 (allow-list exata de `git diff`/`git log`): 1 chamada do Haiku com o `--settings` do Tester executou `status --porcelain`, `diff --stat` e `log --oneline -5` sem negação, e o run real teve 0 negações, validada para as formas do handoff (a forma `diff --stat -- <arquivo>` segue negada por desenho).
+
+**17.3 Pendências novas do aceite.**
+- **(47, média)** Sem linha de base de falhas da suíte no modo full. Causa: o Tester não pode usar `stash`/`checkout`, então "falha pré-existente" é inferida do diff. Risco: uma falha nova de outro módulo causada pela mudança poderia ser aceita. Recomendação: o orquestrador registrar, somente leitura, a linha de base de falhas por worktree antes do Developer.
+- **(48, baixa, informativa)** Developer Claude (Haiku) levou 434,7 s para +6 linhas (Flash: 272,5 s para +85), com as duas pistas e o antivírus ativos. Sem erro nem reentrada.
+- **(49, alta para PUBLICAR; sem efeito no uso privado)** O histórico git (26 commits à época) mantém o nome do projeto de origem em 12 commits (versões antigas de docs e exemplo) e os metadados de autoria usam nome e e-mail pessoais; a árvore atual está limpa. Reescrever o histórico exige `force`, que não foi autorizado. **Recomendação:** ao publicar, criar um repositório NOVO a partir de um snapshot da árvore (um único commit inicial, autoria `noreply`), mantendo este repositório privado como arquivo; não reescrever o histórico atual.
+
+**17.4 Pendências abertas ao final da Fase 1.**
+
+| # | Severidade | Resumo |
+|---|---|---|
+| 49 | alta (só para publicar) | histórico git expõe nome do projeto de origem e autoria pessoal |
+| 23 | média | `agy` sem allow-list/hardening efetivo (comandos e `build-only` são só recomendação) |
+| 28 | média | varredura de caminhos na saída do `agy` inconclusiva (sem rastro de ferramentas) |
+| 47 | média | sem linha de base de falhas da suíte no modo full |
+| 5 | baixa | padrão de erro de cota do `agy` provisório (mensagem real nunca capturada) |
+| 9 | baixa | rever o override de `minimatch` quando o lint atualizar (só desenvolvimento) |
+| 33 | baixa | guarda cruzada desligada com as duas pistas ocupadas (mitigada pelo plano × diff por pista) |
+| 42 | baixa | carga do loop de intermitência não reproduz a de um build completo de front-end |
+| 45 | baixa | EOL cego a linhas "inalteradas" para o git com `core.autocrlf` ligado |
+| 46 | baixa | `prune` não limpa `safety/` de tarefas `blocked`/`needs_user` |
+| 48 | baixa (informativa) | Developer Claude lento no bloco B |
+
+As demais pendências numeradas (1–4, 6–8, 10–22, 24–27, 29–32, 34–41, 43, 44) estão fechadas, validadas ou são informativas (ver `CHANGELOG-impl.md`).
+
+**17.5 Chamadas reais de toda a Fase 1 (cota real), por ferramenta.** Reconstruído das seções deste arquivo e dos `task.json` dos runs; a chamada interrompida do §14 conta (o contador grava antes da chamada).
+
+| Etapa | Claude | Antigravity |
+|---|---|---|
+| M0 sondagem (§1–§2; +1 caso de auth sem consumo) | 11 | 10 |
+| M3 smoke (§8: isolamento e `--model`/`--effort`) | 2 | 2 |
+| M4 calibração do classificador (§9) + ponto (b) do isolamento | 1 | 10 |
+| M6 hardening e modo plan (§10) | 4 | 2 |
+| M7b execução real do pipeline (§11) | 9 | 0 |
+| Validação da allow-list (§12) | 3 | 0 |
+| M7c execução real do `agy` (§13; 2 do pré-teste + 4 do run) | 0 | 6 |
+| Execução paralela (§14) | 8 | 4 |
+| M10a bloco B (§15) | 6 | 4 |
+| M10a-2 bloco B (§16) | 4 | 4 |
+| M10b2 B-0 (validação da 44) | 1 | 0 |
+| M10b2 B-3 (execução de aceite) | 4 | 4 |
+| **Total da Fase 1** | **53** | **46** |
+
+Total geral: **99 chamadas reais**. Modelos do Claude: Haiku em todas as execuções de pipeline e validações; Sonnet em 2 chamadas de sondagem/isolamento; **Opus em 1 chamada (caso C03c da sondagem M0, antes de a regra "nada de Opus" valer)**; nenhuma chamada de Opus depois. Antigravity: `gemini-3.8-flash` (esforço low) no pipeline e no classificador, mais alguns IDs de modelo testados na sondagem (§1–§2). O Antigravity não informa custo em USD; o custo de lista do Claude nos runs reais foi da ordem de centavos por run (ex.: US$ 0,061 no bloco B).
