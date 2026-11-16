@@ -14,7 +14,7 @@ garantido, `07-seguranca.md`.
 | **Worktree** | Uma segunda pasta de trabalho do mesmo repositório git (`git worktree add`), numa branch própria. Aqui: `<repo>-claude` (branch `tasks/claude`) e `<repo>-antigravity` (branch `tasks/antigravity`). Criada por **você**. |
 | **Pasta sem sufixo** (*shared*) | O checkout principal do repositório (`backend`). É seu: o orquestrador não a lê nem altera, a menos que você use `--authorize <repo>`. |
 | **Workspace** | A pasta com o `orchestra.config.json` e, ao lado, os repositórios e suas worktrees. |
-| **Tier** | Nível de complexidade de 1 a 6. Cada tier corresponde a uma ferramenta e a um modelo (escada em `config/defaults.json`); o tier decide a pista. |
+| **Tier** | Nível de complexidade de 1 a 7. Cada tier corresponde a uma ferramenta e a um modelo (escada em `config/defaults.json`); o tier decide a pista. |
 | **Pipeline** | Os quatro papéis em sequência: **Planner** (faz o plano), **Developer** (altera o código), **Reviewer** (revisa, só leitura), **Tester** (valida e escreve só testes). Reprova → nova iteração, até `pipeline.maxIterations`. |
 | **Handoff** | O arquivo de instruções montado para cada papel (`iter-NN/handoff-<papel>.md`): tarefa, pastas permitidas/proibidas, comandos permitidos, regras. É o que o agente recebe. |
 | **Scope guard** | Verificação **posterior**: tira "fotografias" (HEAD e arquivos alterados, com hash) das worktrees antes e depois de cada chamada e acusa qualquer alteração fora do escopo. Só detecta; nunca desfaz. |

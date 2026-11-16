@@ -74,10 +74,10 @@ async function eventos(id: string) {
 describe('(a) aprovado de primeira', () => {
   it('Planner → Developer → Reviewer → Tester, done, artefatos e hardening', async () => {
     await amb.roteiro({ planner: [planner()], developer: [dev('claude')], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
-    const t = await rodar('ajustar constante', { tier: 2 });
+    const t = await rodar('ajustar constante', { tier: 1 });
 
     expect(t.status).toBe('done');
-    expect(t.route).toMatchObject({ tier: 2, provider: 'claude', model: 'claude-haiku-5-5', lane: 'claude', fallbackUsed: false });
+    expect(t.route).toMatchObject({ tier: 1, provider: 'claude', model: 'claude-haiku-5-5', lane: 'claude', fallbackUsed: false });
     expect(await sequencia()).toEqual(['planner:1', 'developer:1', 'reviewer:1', 'tester:1']);
 
     const base = pastaTarefa(amb.cfg.stateDir, t.id);
@@ -110,7 +110,7 @@ describe('(a) aprovado de primeira', () => {
 
   it('papéis somente leitura: patch de segurança antes de cada chamada; plan + disallowedTools juntos; deny //c/', async () => {
     await amb.roteiro({ planner: [planner()], developer: [dev('claude')], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
-    const t = await rodar('ajustar constante', { tier: 2 });
+    const t = await rodar('ajustar constante', { tier: 1 });
 
     // planner e reviewer: um patch cada (mesmo sem violação); developer e tester: nenhum.
     expect(t.safetyPatches).toHaveLength(2);
@@ -153,7 +153,7 @@ describe('(b) Reviewer rejeita 2x e depois aprova', () => {
       reviewer: [rev('REJECTED'), rev('REJECTED'), rev('APPROVED')],
       tester: [tst('PASSED')],
     });
-    const t = await rodar('ajustar constante', { tier: 2 });
+    const t = await rodar('ajustar constante', { tier: 1 });
 
     expect(t.status).toBe('done');
     expect(t.iteration).toBe(3);
@@ -178,7 +178,7 @@ describe('(b) Reviewer rejeita 2x e depois aprova', () => {
       reviewer: [{ text: 'REVIEW REPORT (ITER 1)\nsem linha de status' }, rev('APPROVED')],
       tester: [tst('PASSED')],
     });
-    const ok = await rodar('x', { tier: 2 });
+    const ok = await rodar('x', { tier: 1 });
     expect(ok.status).toBe('done');
     expect((await sequencia()).filter((s) => s.startsWith('reviewer'))).toEqual(['reviewer:1', 'reviewer:1']);
     const rp = await readFile(join(pastaTarefa(amb.cfg.stateDir, ok.id), 'iter-01', 'handoff-reviewer-reprompt-1.md'), 'utf8');
@@ -188,7 +188,7 @@ describe('(b) Reviewer rejeita 2x e depois aprova', () => {
 
     await amb.reset();
     await amb.roteiro({ planner: [planner()], developer: [dev('claude')], reviewer: [{ text: 'nada de status aqui' }] });
-    const ruim = await rodar('x', { tier: 2 });
+    const ruim = await rodar('x', { tier: 1 });
     expect(ruim.status).toBe('needs_user');
     expect(ruim.motivo).toBe('bad_output');
   });
@@ -200,7 +200,7 @@ describe('(b) Reviewer rejeita 2x e depois aprova', () => {
       reviewer: [{ text: 'REVIEW REPORT (ITER 1)\n[F1][BLOCKER] x.ts:1 — grave — corrigir\nREVIEW STATUS: APPROVED' }, rev('APPROVED')],
       tester: [tst('PASSED')],
     });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('done');
     expect((await eventos(t.id)).some((e) => e.event === 'reprompt' && String(e.motivo).includes('inconsistente'))).toBe(true);
   });
@@ -214,7 +214,7 @@ describe('(c) Tester falha por produção → Developer → reinício no Reviewe
       reviewer: [rev('APPROVED')],
       tester: [tst('FAILED'), tst('PASSED')],
     });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('done');
     expect(await sequencia()).toEqual([
       'planner:1', 'developer:1', 'reviewer:1', 'tester:1',
@@ -234,7 +234,7 @@ describe('(c) Tester falha por produção → Developer → reinício no Reviewe
       reviewer: [rev('APPROVED')],
       tester: [tst('FAILED'), tst('PASSED')],
     });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('done');
     expect(await sequencia()).toEqual(['planner:1', 'developer:1', 'reviewer:1', 'tester:1', 'developer:2', 'tester:2']);
     // Sem Reviewer na iteração 2, o Tester vê o último REVIEW REPORT aprovado com a iteração certa (1).
@@ -260,7 +260,7 @@ describe('(d) estoura 5 iterações', () => {
 
 describe('(e) violação de escopo', () => {
   it.each([
-    ['claude', 2],
+    ['claude', 1],
     ['antigravity', 3],
   ] as const)('Reviewer edita na pista %s (tier %i): needs_user scope_violation, patch salvo, nada desfeito', async (lane, tier) => {
     await amb.roteiro({
@@ -296,9 +296,9 @@ describe('(e) violação de escopo', () => {
     expect((await lerPistas(amb.cfg)).lanes[lane]).toMatchObject({ status: 'busy', taskId: t.id });
   });
 
-  it('Planner que edita (agy, tier 1) também é violação', async () => {
+  it('Planner que edita (agy, tier 2) também é violação', async () => {
     await amb.roteiro({ planner: [{ text: PLANO_SEM_MIGRATION, writes: editaProducao(amb.wt('app', 'antigravity'), 'plan-escreveu') }] });
-    const t = await rodar('x', { tier: 1 });
+    const t = await rodar('x', { tier: 2 });
     expect(t.status).toBe('needs_user');
     expect(t.motivo).toBe('scope_violation');
     expect(t.safetyPatches).toHaveLength(1);
@@ -311,7 +311,7 @@ describe('(e) violação de escopo', () => {
       reviewer: [rev('APPROVED')],
       tester: [{ text: testReport('{{iter}}', 'PASSED'), writes: editaProducao(amb.wt('app', 'claude'), 'tester-mexeu') }],
     });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('needs_user');
     expect(t.motivo).toBe('scope_violation');
     const ev = (await eventos(t.id)).find((e) => e.event === 'scope_violation');
@@ -319,7 +319,7 @@ describe('(e) violação de escopo', () => {
   });
 });
 
-describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveitado', () => {
+describe('(f) cota no tier 3: fallback para Claude Sonnet com o plano reaproveitado', () => {
   it('quota no Developer (agy) → Developer no Claude; Planner não repete; trabalho parcial fica na worktree antiga', async () => {
     await amb.roteiro({
       planner: [planner()],
@@ -330,10 +330,10 @@ describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveit
       reviewer: [rev('APPROVED')],
       tester: [tst('PASSED')],
     });
-    const t = await rodar('x', { tier: 4 });
+    const t = await rodar('x', { tier: 3 });
 
     expect(t.status).toBe('done');
-    expect(t.route).toMatchObject({ provider: 'claude', model: 'claude-sonnet-5-5', lane: 'claude', fallbackUsed: true, tier: 4 });
+    expect(t.route).toMatchObject({ provider: 'claude', model: 'claude-sonnet-5-5', lane: 'claude', fallbackUsed: true, tier: 3 });
     const chamadas = await amb.chamadas();
     expect(chamadas.map((c) => `${c.provedor}/${c.papel}`)).toEqual([
       'antigravity/planner',
@@ -342,7 +342,7 @@ describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveit
       'claude/reviewer',
       'claude/tester',
     ]);
-    expect(chamadas[0]?.model).toBe('claude-sonnet-5-5-medium'); // tier 4 no agy
+    expect(chamadas[0]?.model).toBe('claude-sonnet-5-5-medium'); // tier 3 no agy
     expect(chamadas[2]?.model).toBe('claude-sonnet-5-5'); // fallback no Claude
 
     const ev = (await eventos(t.id)).find((e) => e.event === 'fallback_applied');
@@ -362,7 +362,7 @@ describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveit
 
   it('quota no Planner: o Planner roda de novo no Claude (não há plano para reaproveitar)', async () => {
     await amb.roteiro({ planner: [{ error: 'quota' }, planner()], developer: [dev('claude')], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
-    const t = await rodar('x', { tier: 4 });
+    const t = await rodar('x', { tier: 3 });
     expect(t.status).toBe('done');
     const chamadas = await amb.chamadas();
     expect(chamadas.slice(0, 2).map((c) => `${c.provedor}/${c.papel}`)).toEqual(['antigravity/planner', 'claude/planner']);
@@ -372,7 +372,7 @@ describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveit
   it('pista do Claude ocupada: tarefa estacionada em waiting_lane com motivo; resume conclui', async () => {
     await amb.roteiro({ planner: [planner()], developer: [{ error: 'quota' }, { error: 'quota' }, dev('claude')], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
     expect((await ocuparPista(amb.cfg, 'claude', 'outra-tarefa')).ok).toBe(true);
-    const t = await rodar('x', { tier: 4 });
+    const t = await rodar('x', { tier: 3 });
     expect(t.status).toBe('waiting_lane');
     expect(t.motivo).toMatch(/fallback de cota aguarda a pista claude.*outra-tarefa/);
     expect(t.pid).toBeNull();
@@ -384,9 +384,9 @@ describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveit
     expect((await sequencia()).filter((s) => s.startsWith('planner'))).toHaveLength(1);
   });
 
-  it('quota fora do tier 4 (sem fallback): blocked quota', async () => {
+  it('quota fora do tier 3 (sem fallback): blocked quota', async () => {
     await amb.roteiro({ planner: [planner()], developer: [{ error: 'quota' }] });
-    const t = await rodar('x', { tier: 3 });
+    const t = await rodar('x', { tier: 4 });
     expect(t.status).toBe('blocked');
     expect(t.motivo).toBe('quota');
   });
@@ -395,7 +395,7 @@ describe('(f) cota no tier 4: fallback para Claude Sonnet com o plano reaproveit
 describe('(g) --authorize', () => {
   it('libera a pasta compartilhada só no handoff desta tarefa (e fora do deny)', async () => {
     await amb.roteiro({ planner: [planner()], developer: [{ text: devReport('{{iter}}') }], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
-    const t = await rodar('x', { tier: 2, authorize: ['app'] });
+    const t = await rodar('x', { tier: 1, authorize: ['app'] });
     expect(t.status).toBe('done');
     const h = await readFile(join(pastaTarefa(amb.cfg.stateDir, t.id), 'iter-01', 'handoff-developer.md'), 'utf8');
     expect(h).toContain(`Autorizações: app → ${amb.cfg.repos.app!.shared}: "autorizado pelo usuário na tarefa ${t.id}"`);
@@ -411,7 +411,7 @@ describe('(g) --authorize', () => {
     // Outra tarefa, sem --authorize: o handoff volta a dizer "nenhuma" (a autorização não vaza entre tarefas).
     await amb.reset();
     await amb.roteiro({});
-    const dry = await rodar('y', { tier: 2, dryRun: true });
+    const dry = await rodar('y', { tier: 1, dryRun: true });
     const h2 = await readFile(join(pastaTarefa(amb.cfg.stateDir, dry.id), 'iter-01', 'handoff-developer.md'), 'utf8');
     expect(h2).toContain('Autorizações: nenhuma');
     expect(h2).toContain('proibidas (sem autorização)');
@@ -424,7 +424,7 @@ describe('(g) --authorize', () => {
       reviewer: [rev('APPROVED')],
       tester: [tst('PASSED')],
     });
-    const t = await rodar('x', { tier: 2, authorize: ['app'] });
+    const t = await rodar('x', { tier: 1, authorize: ['app'] });
     expect(t.status).toBe('done');
   });
 
@@ -448,36 +448,36 @@ describe('(h) escalada de esforço e de tier na mesma ferramenta', () => {
     expect(t.iteration).toBe(5);
     const devs = (await amb.chamadas()).filter((c) => c.papel === 'developer');
     expect(devs.map((c) => c.model)).toEqual([
-      'gemini-4-argon-medium',
-      'gemini-4-argon-medium',
-      'gemini-4-argon-medium',
-      'gemini-4-argon-high',
       'claude-sonnet-5-5-medium',
+      'claude-sonnet-5-5-medium',
+      'claude-sonnet-5-5-medium',
+      'claude-sonnet-5-5-high',
+      'gemini-4-hydrogen-medium',
     ]);
     expect((await amb.chamadas()).every((c) => c.provedor === 'antigravity')).toBe(true);
     const esc = (await eventos(t.id)).filter((e) => e.event === 'escalated');
     expect(esc.map((e) => e.iter)).toEqual([4, 5]);
     expect(esc[0]?.para).toMatchObject({ tier: 3, effort: 'high' });
-    expect(esc[1]?.para).toMatchObject({ tier: 4, model: 'claude-sonnet-5-5' });
+    expect(esc[1]?.para).toMatchObject({ tier: 4, model: 'gemini-4-hydrogen' });
     expect(await readFile(join(pastaTarefa(amb.cfg.stateDir, t.id), 'summary.md'), 'utf8')).toContain('Escalada na iteração 4');
   });
 
-  it('Claude tier 2: haiku → sonnet (tier 5) → opus (tier 6), sem trocar de ferramenta', async () => {
+  it('Claude tier 1: haiku → sonnet (tier 5) → opus (tier 7), sem trocar de ferramenta', async () => {
     await amb.roteiro({
       planner: [planner()],
       developer: [dev('claude')],
       reviewer: [rev('REJECTED'), rev('REJECTED'), rev('REJECTED'), rev('REJECTED'), rev('APPROVED')],
       tester: [tst('PASSED')],
     });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('done');
     const devs = (await amb.chamadas()).filter((c) => c.papel === 'developer');
     expect(devs.map((c) => c.model)).toEqual(['claude-haiku-5-5', 'claude-haiku-5-5', 'claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']);
   });
 
-  it('no topo da escada (tier 6) não há degrau acima: registra escalation_unavailable e segue', async () => {
+  it('no topo da escada (tier 7) não há degrau acima: registra escalation_unavailable e segue', async () => {
     await amb.roteiro({ planner: [planner()], developer: [dev('claude')], reviewer: [rev('REJECTED'), rev('REJECTED'), rev('REJECTED'), rev('REJECTED'), rev('APPROVED')], tester: [tst('PASSED')] });
-    const t = await rodar('x', { tier: 6 });
+    const t = await rodar('x', { tier: 7 });
     expect(t.status).toBe('done');
     expect((await eventos(t.id)).filter((e) => e.event === 'escalation_unavailable')).toHaveLength(2);
     expect((await amb.chamadas()).every((c) => c.model === 'claude-opus-5-5')).toBe(true);
@@ -493,7 +493,7 @@ describe('(i) resume retoma do estágio salvo', () => {
       tester: [tst('PASSED')],
     });
     const ac = new AbortController();
-    const rodando = rodar('x', { tier: 2 }, deps({ signal: ac.signal }));
+    const rodando = rodar('x', { tier: 1 }, deps({ signal: ac.signal }));
     // espera o Reviewer começar e então "aperta Ctrl+C"
     for (let i = 0; i < 400; i++) {
       const lista = await readdir(join(amb.cfg.stateDir, 'runs')).catch(() => [] as string[]);
@@ -520,7 +520,7 @@ describe('(i) resume retoma do estágio salvo', () => {
   it('crash (processo morto no meio do estágio): recuperação marca interrupted e resume segue do estágio salvo', async () => {
     await amb.roteiro({ planner: [planner()], developer: [dev('claude')], reviewer: [rev('REJECTED'), rev('APPROVED')], tester: [tst('PASSED')] });
     // Executa até o fim da iteração 1 do Reviewer, depois simula um crash com tarefa "ativa" e pid morto.
-    const t0 = await rodar('x', { tier: 2 });
+    const t0 = await rodar('x', { tier: 1 });
     expect(t0.status).toBe('done'); // reviewer iter1 rejeita, iter2 aprova: terminou
     // Reabre como se tivesse caído no Developer da iteração 2:
     await atualizarTarefa(amb.cfg.stateDir, t0.id, { status: 'developing', pid: 2_000_000_000, stage: 'developer', iteration: 2, motivo: null });
@@ -534,7 +534,7 @@ describe('(i) resume retoma do estágio salvo', () => {
 
   it('resume recusa tarefa concluída ou inexistente', async () => {
     await amb.roteiro({ planner: [planner()], developer: [dev('claude')], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     await expect(retomarTarefa(amb.cfg, t.id, deps())).rejects.toThrow(/já terminou/);
     await expect(retomarTarefa(amb.cfg, 'nao-existe', deps())).rejects.toThrow(/não encontrada/);
   });
@@ -575,7 +575,7 @@ describe('(j) --dry-run', () => {
 });
 
 describe('(k) --repos sobrescreve a classificação', () => {
-  const classificador = { structured: { tier: 2, repos: ['lib'], needsSchemaChange: false, crossRepo: false, rationale: 'x' } };
+  const classificador = { structured: { tier: 1, repos: ['lib'], needsSchemaChange: false, crossRepo: false, rationale: 'x' } };
 
   it('sem --repos vale a classificação; com --repos vale o usuário (e a classificação fica registrada)', async () => {
     await amb.roteiro({ classifier: [classificador], planner: [planner()], developer: [{ text: devReport('{{iter}}') }], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
@@ -600,7 +600,7 @@ describe('(k) --repos sobrescreve a classificação', () => {
 });
 
 describe('(l) lock de migrations decidido pelo PLANO', () => {
-  const classif = (needsSchemaChange: boolean, tier = 2) => ({
+  const classif = (needsSchemaChange: boolean, tier = 1) => ({
     structured: { tier, repos: ['app'], needsSchemaChange, crossRepo: false, rationale: 'x' },
   });
 
@@ -636,7 +636,7 @@ describe('(l) lock de migrations decidido pelo PLANO', () => {
     const dono = await adquirirLock(amb.cfg.stateDir, 'migrations:app', { taskId: 'tarefa-dona' });
     expect(dono.ok).toBe(true);
 
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('waiting_lock');
     expect(t.motivo).toMatch(/migrations:app.*tarefa-dona/);
     expect(t.stage).toBe('developer');
@@ -658,7 +658,7 @@ describe('(l) lock de migrations decidido pelo PLANO', () => {
     await amb.roteiro({ planner: [planner(PLANO_COM_MIGRATION)], developer: [dev('claude')], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
     await adquirirLock(amb.cfg.stateDir, 'migrations:app', { taskId: 'tarefa-dona' });
     let esperas = 0;
-    const t = await rodar('x', { tier: 2, wait: true }, deps({
+    const t = await rodar('x', { tier: 1, wait: true }, deps({
       esperar: async () => {
         esperas++;
         await liberarLock(amb.cfg.stateDir, 'migrations:app'); // a outra tarefa terminou
@@ -672,7 +672,7 @@ describe('(l) lock de migrations decidido pelo PLANO', () => {
   it('--wait na pista: espera a pista ocupada por outra tarefa e depois executa', async () => {
     await amb.roteiro({ planner: [planner()], developer: [{ text: devReport('{{iter}}') }], reviewer: [rev('APPROVED')], tester: [tst('PASSED')] });
     await ocuparPista(amb.cfg, 'claude', 'outra');
-    const t = await rodar('x', { tier: 2, wait: true }, deps({ esperar: async () => void (await liberarPista(amb.cfg, 'claude')) }));
+    const t = await rodar('x', { tier: 1, wait: true }, deps({ esperar: async () => void (await liberarPista(amb.cfg, 'claude')) }));
     expect(t.status).toBe('done');
     expect((await eventos(t.id)).some((e) => e.event === 'waiting_lane')).toBe(true);
   });
@@ -680,7 +680,7 @@ describe('(l) lock de migrations decidido pelo PLANO', () => {
   it('pista ocupada sem --wait: waiting_lane com motivo, nenhuma CLI chamada', async () => {
     await amb.roteiro({});
     await ocuparPista(amb.cfg, 'claude', 'outra');
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('waiting_lane');
     expect(t.motivo).toMatch(/pista claude ocupada pela tarefa outra/);
     expect(await amb.chamadas()).toEqual([]);
@@ -689,7 +689,7 @@ describe('(l) lock de migrations decidido pelo PLANO', () => {
   it('worktree suja não aceita tarefa nova (D10)', async () => {
     await amb.roteiro({});
     await writeFile(join(amb.wt('app', 'claude'), 'sujeira.txt'), 'x');
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('waiting_lane');
     expect(t.motivo).toMatch(/não está limpa/);
   });
@@ -704,18 +704,18 @@ async function retomarTarefaStatus(id: string) {
 describe('erros de CLI', () => {
   it('auth → needs_user auth; rate-limit → waiting_lane (cooldown); saída malformada → retentativa e depois needs_user', async () => {
     await amb.roteiro({ planner: [{ error: 'auth' }] });
-    expect((await rodar('x', { tier: 2 })).motivo).toBe('auth');
+    expect((await rodar('x', { tier: 1 })).motivo).toBe('auth');
 
     await amb.reset();
     await amb.roteiro({ planner: [{ error: 'rate-limit' }] });
-    const rl = await rodar('x', { tier: 2 });
+    const rl = await rodar('x', { tier: 1 });
     // M9: rate-limit é temporário: a pista entra em cooldown e a tarefa espera, em vez de bloquear
     expect(rl.status).toBe('waiting_lane');
     expect(rl.motivo).toMatch(/^rate-limit: pista claude em cooldown até/);
 
     await amb.reset();
     await amb.roteiro({ planner: [{ error: 'malformado' }] });
-    const mal = await rodar('x', { tier: 2 });
+    const mal = await rodar('x', { tier: 1 });
     expect(mal.status).toBe('needs_user');
     expect(mal.motivo).toBe('bad_output');
     expect((await amb.chamadas()).length).toBe(2); // 1 + retries.badOutput
@@ -723,7 +723,7 @@ describe('erros de CLI', () => {
 
   it('overloaded: retentativas com backoff antes de bloquear', async () => {
     await amb.roteiro({ planner: [{ error: 'overloaded' }] });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('blocked');
     expect(t.motivo).toBe('overloaded');
     expect((await amb.chamadas()).length).toBe(1 + amb.cfg.retries.overloaded);
@@ -731,7 +731,7 @@ describe('erros de CLI', () => {
 
   it('PLANO incompleto: reprompt, e continua incompleto → needs_user', async () => {
     await amb.roteiro({ planner: [{ text: '# PLANO — x\n## 1. Contexto\nso isso' }] });
-    const t = await rodar('x', { tier: 2 });
+    const t = await rodar('x', { tier: 1 });
     expect(t.status).toBe('needs_user');
     expect(t.motivo).toBe('bad_output');
     expect((await sequencia()).filter((s) => s.startsWith('planner'))).toHaveLength(2);

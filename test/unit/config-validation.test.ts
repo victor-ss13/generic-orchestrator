@@ -46,7 +46,7 @@ describe('resolveConfig: caso válido', () => {
     const ws = baseWorkspace(raizFicticia());
     ws.ladder = defaults.ladder.map((e) => ({ ...e }));
     const cfg = resolveConfig(ws, defaults, 'teste.json');
-    expect(cfg.ladder).toHaveLength(6);
+    expect(cfg.ladder).toHaveLength(7);
   });
 });
 

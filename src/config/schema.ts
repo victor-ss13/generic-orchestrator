@@ -11,7 +11,7 @@ export type Effort = (typeof EFFORTS)[number];
 export const EFFORT_RANK: Record<Effort, number> = { low: 0, medium: 1, high: 2 };
 
 const texto = z.string().min(1);
-const tier = z.number().int().min(1).max(6);
+const tier = z.number().int().min(1).max(7);
 const positivo = z.number().int().positive();
 const naoNegativo = z.number().int().min(0);
 const regexTexto = z.string().min(1).refine(padraoEhValido, { message: 'expressão regular inválida' });

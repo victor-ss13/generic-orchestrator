@@ -79,7 +79,7 @@ export function lerFlagsDeLimite(maxCalls: string | undefined, maxTier: string |
   try {
     return {
       ...(maxCalls !== undefined ? { maxCalls: parseLimitePorFerramenta(maxCalls, '--max-calls', 1, 10_000) } : {}),
-      ...(maxTier !== undefined ? { maxTier: parseLimitePorFerramenta(maxTier, '--max-tier', 1, 6) } : {}),
+      ...(maxTier !== undefined ? { maxTier: parseLimitePorFerramenta(maxTier, '--max-tier', 1, 7) } : {}),
     };
   } catch (e) {
     throw new UsoInvalido((e as Error).message);
@@ -92,11 +92,11 @@ export function limitesDoRun(o: Pick<OpcoesRun, 'maxCalls' | 'maxTier'>): { limi
   return { limitesRun: { ...(o.maxCalls ? { maxCalls: o.maxCalls } : {}), ...(o.maxTier ? { maxTier: o.maxTier } : {}) } };
 }
 
-/** Valida as opções contra a config (repos conhecidos, tier 1–6). Lança UsoInvalido. */
+/** Valida as opções contra a config (repos conhecidos, tier 1–7). Lança UsoInvalido. */
 export function validarOpcoesRun(cfg: Pick<ResolvedConfig, 'repos'>, o: OpcoesRun): void {
   if (o.descricao.trim() === '') throw new UsoInvalido('a descrição da tarefa não pode ser vazia');
-  if (o.tier !== undefined && !(Number.isInteger(o.tier) && o.tier >= 1 && o.tier <= 6)) {
-    throw new UsoInvalido('--tier deve ser um inteiro de 1 a 6');
+  if (o.tier !== undefined && !(Number.isInteger(o.tier) && o.tier >= 1 && o.tier <= 7)) {
+    throw new UsoInvalido('--tier deve ser um inteiro de 1 a 7');
   }
   const conhecidos = Object.keys(cfg.repos);
   for (const [flag, lista] of [['--authorize', o.authorize], ['--repos', o.repos]] as const) {

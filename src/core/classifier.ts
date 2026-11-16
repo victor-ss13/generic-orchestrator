@@ -9,7 +9,7 @@ export const SCHEMA_CLASSIFICADOR = {
   type: 'object',
   required: ['tier', 'repos', 'needsSchemaChange', 'crossRepo', 'rationale'],
   properties: {
-    tier: { type: 'integer', minimum: 1, maximum: 6 },
+    tier: { type: 'integer', minimum: 1, maximum: 7 },
     repos: { type: 'array', items: { type: 'string' } },
     needsSchemaChange: { type: 'boolean' },
     crossRepo: { type: 'boolean' },
@@ -20,7 +20,7 @@ export const SCHEMA_CLASSIFICADOR = {
 
 export const ClassificacaoSchema = z
   .object({
-    tier: z.number().int().min(1).max(6),
+    tier: z.number().int().min(1).max(7),
     repos: z.array(z.string()),
     needsSchemaChange: z.boolean(),
     crossRepo: z.boolean(),
@@ -59,9 +59,9 @@ export function montarPrompt(descricao: string, cfg: Pick<ResolvedConfig, 'class
     'Você é o classificador de tarefas do orquestrador. Não execute nada e não leia arquivos: apenas classifique.',
     cfg.classifierContext ? `Contexto do projeto: ${cfg.classifierContext}` : '',
     `Repositórios lógicos conhecidos: ${repos.length > 0 ? repos.join(', ') : '(nenhum)'}`,
-    'Régua de complexidade (tier): 1 = ajuste trivial em um arquivo; 2 = simples a moderado; 3 = moderado;',
-    '4 = moderado a alto ou com mudança de schema de banco; 5 = alto ou envolve mais de um repositório;',
-    '6 = refatoração arquitetural ou risco alto.',
+    'Régua de complexidade (tier): 1 = simples (Claude Haiku); 2 = trivial (Gemini Flash); 3 = moderado (Claude Sonnet via agy);',
+    '4 = moderado a alto (Gemini Hydrogen); 5 = alto ou cross-repo (Claude Sonnet); 6 = alto/complexo (Gemini Argon);',
+    '7 = refatoração arquitetural ou risco crítico (Claude Opus).',
     `Tarefa: ${descricao}`,
     'Responda SOMENTE um JSON com os campos tier, repos, needsSchemaChange, crossRepo e rationale (até 400 caracteres).',
   ]

@@ -18,7 +18,7 @@ export function registerQueue(program: Command): void {
     .description('adiciona uma tarefa à fila (o scheduler classifica e despacha)')
     .argument('<descricao>', 'descrição da tarefa')
     .option('--workspace <dir>', 'pasta do workspace (padrão: diretório atual)')
-    .option('--tier <n>', 'força o tier (1–6), sem chamar o classificador')
+    .option('--tier <n>', 'força o tier (1–7), sem chamar o classificador')
     .option('--authorize <repos>', 'repos compartilhados liberados nesta tarefa, separados por vírgula')
     .option('--repos <repos>', 'repos lógicos envolvidos (sobrescreve a classificação), separados por vírgula')
     .option('--max-calls <n|ferramenta=n,...>', 'teto de chamadas reais desta tarefa (ex.: 8 ou claude=8,antigravity=4)')

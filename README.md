@@ -166,10 +166,10 @@ Abra `handoff-developer.md` e confira as pastas permitidas/proibidas e os comand
 **2) Execução real, com tetos:**
 
 ```powershell
-orchestra run --tier 2 --repos backend --validation build-only --plan-diff block --max-calls 8 --max-tier "claude=2,antigravity=1" "Adicione um comentário de documentação acima da constante A em src/a.ts. Edite somente este arquivo. Não altere comportamento."
+orchestra run --tier 1 --repos backend --validation build-only --plan-diff block --max-calls 8 --max-tier "claude=1,antigravity=2" "Adicione um comentário de documentação acima da constante A em src/a.ts. Edite somente este arquivo. Não altere comportamento."
 ```
 
-`--tier 2` manda a tarefa para a **pista Claude** (Haiku); `--tier 1` iria para a pista Antigravity (Flash). Sem `--tier`, uma
+`--tier 1` manda a tarefa para a **pista Claude** (Haiku); `--tier 2` iria para a pista Antigravity (Flash). Sem `--tier`, uma
 chamada ao classificador decide (gasta cota).
 
 **3) Acompanhar** (em outro terminal):
@@ -212,32 +212,32 @@ com † só existem no `run`.
 | Flag | O que faz | Padrão | Quando usar |
 |---|---|---|---|
 | `--workspace <dir>` | pasta do workspace | diretório atual | rodar de fora da pasta |
-| `--tier <n>` | força o tier (1–6) e pula o classificador | classificador decide | sempre que você já sabe a complexidade; economiza uma chamada |
+| `--tier <n>` | força o tier (1–7) e pula o classificador | classificador decide | sempre que você já sabe a complexidade; economiza uma chamada |
 | `--repos <a,b>` | repositórios lógicos da tarefa | os que o classificador indicar | tarefas em vários repos ou para fixar o repo |
 | `--authorize <repos>` | libera a pasta **sem sufixo** desses repos nesta tarefa | nenhuma | só quando a pasta sem sufixo é de fato o alvo |
 | `--validation build-only\|full` | `full`: o Tester pode rodar build e testes. `build-only`: só `dotnet build` (o `dotnet test` sai da allow-list do Claude; no `agy` é só recomendação) | `full` | `build-only` quando a suíte de testes é lenta, instável ou irrelevante |
 | `--plan-diff warn\|block\|off` | confere os arquivos do plano × alterados: avisa, para a tarefa ou desliga | `pipeline.planDiffCheck` (`warn`) | `block` em tarefas de escopo estrito |
 | `--max-calls <n>` ou `<ferr>=<n>,...` | teto de chamadas reais neste run (`8` ou `claude=8,antigravity=4`) | `limits.maxRealCallsPerRun` (sem teto) | **sempre** em execuções reais |
-| `--max-tier <n>` ou `<pista>=<n>,...` | teto de tier neste run (`2` ou `claude=2,antigravity=1`) | `routing.maxTierByLane` (sem teto) | **sempre**: impede escalar para modelos maiores |
+| `--max-tier <n>` ou `<pista>=<n>,...` | teto de tier neste run (`2` ou `claude=1,antigravity=2`) | `routing.maxTierByLane` (sem teto) | **sempre**: impede escalar para modelos maiores |
 | `--dry-run` † | grava os handoffs sem chamar CLI nenhuma | desligado | antes da primeira execução real |
 | `--classify` † | com `--dry-run`: faz a classificação real (gasta cota) | desligado | raramente |
 | `--wait` † | espera a pista ou o lock em vez de estacionar a tarefa | desligado | quando a pista está ocupada |
 
-> **PowerShell:** valores com vírgula precisam de **aspas** (`--max-tier "claude=2,antigravity=1"`, `--max-calls "claude=8,antigravity=4"`,
+> **PowerShell:** valores com vírgula precisam de **aspas** (`--max-tier "claude=1,antigravity=2"`, `--max-calls "claude=8,antigravity=4"`,
 > `--repos "backend,front"`). Sem aspas, o PowerShell trata `a,b` como uma lista e o CLI recusa com `too many arguments`.
 > No bash/cmd as aspas também funcionam.
 
-Tiers (escada padrão): 1 = Antigravity/Flash, 2 = Claude/Haiku, 3 = Antigravity/Gemini maior, 4 = Antigravity (modelo
-Sonnet, com fallback para o Claude), 5 = Claude/Sonnet, 6 = Claude/Opus. Um teto de tier para a pista (`routing.maxTierByLane`
-ou `--max-tier`) faz a tarefa **parar** em vez de subir de modelo.
+Tiers (escada padrão): 1 = Claude/Haiku, 2 = Antigravity/Flash, 3 = Antigravity/Sonnet (com fallback para Claude),
+4 = Antigravity/Hydrogen, 5 = Claude/Sonnet, 6 = Antigravity/Argon, 7 = Claude/Opus. Um teto de tier para a pista
+(`routing.maxTierByLane` ou `--max-tier`) faz a tarefa **parar** em vez de subir de modelo.
 
 ## 6. As duas pistas em paralelo (`queue`)
 
 Para rodar uma tarefa em cada pista ao mesmo tempo, coloque-as na fila e inicie o despachante:
 
 ```powershell
-orchestra queue add --tier 2 --repos backend --validation full  --plan-diff block --max-calls 8 --max-tier "claude=2,antigravity=1" "Tarefa para a pista Claude"
-orchestra queue add --tier 1 --repos backend --validation build-only --plan-diff block --max-calls 8 --max-tier "claude=2,antigravity=1" "Tarefa para a pista Antigravity"
+orchestra queue add --tier 1 --repos backend --validation full  --plan-diff block --max-calls 8 --max-tier "claude=1,antigravity=2" "Tarefa para a pista Claude"
+orchestra queue add --tier 2 --repos backend --validation build-only --plan-diff block --max-calls 8 --max-tier "claude=1,antigravity=2" "Tarefa para a pista Antigravity"
 orchestra queue list
 orchestra queue start --drain            # despacha e termina sozinho quando a fila esvaziar (Ctrl+C encerra com segurança)
 ```

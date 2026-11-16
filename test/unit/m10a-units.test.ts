@@ -88,14 +88,14 @@ describe('A-3/A-4: flags de limite e tetos', () => {
   it('"8" vale para as duas ferramentas; "claude=8,antigravity=4" por ferramenta', () => {
     expect(parseLimitePorFerramenta('8', '--max-calls', 1, 100)).toEqual({ claude: 8, antigravity: 8 });
     expect(parseLimitePorFerramenta('claude=8,antigravity=4', '--max-calls', 1, 100)).toEqual({ claude: 8, antigravity: 4 });
-    expect(parseLimitePorFerramenta('antigravity=1', '--max-tier', 1, 6)).toEqual({ antigravity: 1 });
+    expect(parseLimitePorFerramenta('antigravity=1', '--max-tier', 1, 7)).toEqual({ antigravity: 1 });
   });
 
   it('valores inválidos explicam o problema em português', () => {
     expect(() => parseLimitePorFerramenta('0', '--max-calls', 1, 100)).toThrow(/--max-calls: valor inválido "0"/);
-    expect(() => parseLimitePorFerramenta('7', '--max-tier', 1, 6)).toThrow(/de 1 a 6/);
-    expect(() => parseLimitePorFerramenta('opus=2', '--max-tier', 1, 6)).toThrow(/item inválido "opus=2"/);
-    expect(() => parseLimitePorFerramenta('claude=x', '--max-tier', 1, 6)).toThrow(/valor inválido "x"/);
+    expect(() => parseLimitePorFerramenta('8', '--max-tier', 1, 7)).toThrow(/de 1 a 7/);
+    expect(() => parseLimitePorFerramenta('opus=2', '--max-tier', 1, 7)).toThrow(/item inválido "opus=2"/);
+    expect(() => parseLimitePorFerramenta('claude=x', '--max-tier', 1, 7)).toThrow(/valor inválido "x"/);
   });
 
   it('vale o teto mais restritivo entre a config e a flag', () => {

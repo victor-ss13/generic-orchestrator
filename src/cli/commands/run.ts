@@ -18,7 +18,7 @@ export function registerRun(program: Command): void {
     .description('Classifica, roteia e executa o pipeline de uma tarefa (Planner, Developer, Reviewer, Tester)')
     .argument('<descricao>', 'descrição da tarefa')
     .option('--workspace <dir>', 'pasta do workspace (padrão: diretório atual)')
-    .option('--tier <n>', 'força o tier (1–6), sem chamar o classificador')
+    .option('--tier <n>', 'força o tier (1–7), sem chamar o classificador')
     .option('--authorize <repos>', 'repos compartilhados liberados nesta tarefa, separados por vírgula')
     .option('--repos <repos>', 'repos lógicos envolvidos (sobrescreve a classificação), separados por vírgula')
     .option('--dry-run', 'grava os handoffs de cada papel sem chamar nenhuma CLI (nem o classificador; usa --tier ou o tier padrão)')

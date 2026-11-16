@@ -3,7 +3,7 @@ import type { ConfigIssue } from '../core/errors.js';
 import { EFFORT_RANK, PROVIDERS, type LadderEntry, type WorkspaceConfig } from './schema.js';
 import { isInside, segments } from './paths.js';
 
-const TIERS = [1, 2, 3, 4, 5, 6] as const;
+const TIERS = [1, 2, 3, 4, 5, 6, 7] as const;
 const IS_WIN = process.platform === 'win32';
 const norm = (p: string): string => (IS_WIN ? p.toLowerCase() : p);
 
@@ -22,10 +22,10 @@ export function checkSemantics(ws: WorkspaceConfig, ladder: LadderEntry[]): Conf
   }
   const root = resolve(ws.root);
 
-  // Escada: exatamente um degrau por tier, de 1 a 6.
+  // Escada: exatamente um degrau por tier, de 1 a 7.
   for (const t of TIERS) {
     const n = ladder.filter((e) => e.tier === t).length;
-    if (n === 0) add('ladder', `tier ${t} ausente (a escada tem 6 degraus, um por tier)`);
+    if (n === 0) add('ladder', `tier ${t} ausente (a escada tem 7 degraus, um por tier)`);
     if (n > 1) add('ladder', `tier ${t} duplicado (${n} ocorrências)`);
   }
   ladder.forEach((e, i) => {

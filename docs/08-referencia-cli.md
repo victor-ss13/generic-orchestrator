@@ -88,7 +88,7 @@ Arguments:
 
 Options:
   --workspace <dir>  pasta do workspace (padrão: diretório atual)
-  --tier <n>         força o tier (1 a 6), sem chamar o classificador
+  --tier <n>         força o tier (1 a 7), sem chamar o classificador
   -h, --help         mostra esta ajuda
 ```
 
@@ -105,7 +105,7 @@ Arguments:
 
 Options:
   --workspace <dir>                 pasta do workspace (padrão: diretório atual)
-  --tier <n>                        força o tier (1–6), sem chamar o
+  --tier <n>                        força o tier (1–7), sem chamar o
                                     classificador
   --authorize <repos>               repos compartilhados liberados nesta tarefa,
                                     separados por vírgula
@@ -167,7 +167,7 @@ Arguments:
 
 Options:
   --workspace <dir>                 pasta do workspace (padrão: diretório atual)
-  --tier <n>                        força o tier (1–6), sem chamar o
+  --tier <n>                        força o tier (1–7), sem chamar o
                                     classificador
   --authorize <repos>               repos compartilhados liberados nesta tarefa,
                                     separados por vírgula

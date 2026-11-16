@@ -69,13 +69,14 @@ agy -p "<prompt>" --model "<id>" --mode <plan|accept-edits|auto> \
 ```jsonc
 {
   "ladder": [
-    { "tier": 1, "provider": "antigravity", "model": "gemini-3.8-flash", "effort": "low", "maxEffort": "high" },
-    { "tier": 2, "provider": "claude",      "model": "claude-haiku-5-5", "maxEffort": null },
-    { "tier": 3, "provider": "antigravity", "model": "gemini-4-argon", "effort": "medium", "maxEffort": "high" },
-    { "tier": 4, "provider": "antigravity", "model": "claude-sonnet-5-5", "effort": "medium", "maxEffort": "high",
+    { "tier": 1, "provider": "claude",      "model": "claude-haiku-5-5", "maxEffort": null },
+    { "tier": 2, "provider": "antigravity", "model": "gemini-3.8-flash", "effort": "low", "maxEffort": "high" },
+    { "tier": 3, "provider": "antigravity", "model": "claude-sonnet-5-5", "effort": "medium", "maxEffort": "high",
       "fallback": { "provider": "claude", "model": "claude-sonnet-5-5", "on": ["quota"] } },
+    { "tier": 4, "provider": "antigravity", "model": "gemini-4-hydrogen", "effort": "medium", "maxEffort": "high" },
     { "tier": 5, "provider": "claude",      "model": "claude-sonnet-5-5", "maxEffort": null },
-    { "tier": 6, "provider": "claude",      "model": "claude-opus-5-5", "maxEffort": null }
+    { "tier": 6, "provider": "antigravity", "model": "gemini-4-argon", "effort": "medium", "maxEffort": "high" },
+    { "tier": 7, "provider": "claude",      "model": "claude-opus-5-5", "maxEffort": null }
   ],
   "classifier": { "provider": "antigravity", "model": "gemini-3.8-flash", "effort": "low", "timeoutMs": 90000 },
   "routing": {

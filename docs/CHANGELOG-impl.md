@@ -702,3 +702,20 @@ Os dados completos do aceite do M10b2 bloco B (resultado do `dotnet test` por pr
 - **Validação ponta a ponta** (workspace temporário, CLIs falsas, PowerShell): `init` → `doctor` (+ `--lane`) → `run --dry-run` → `run` → `status` → `lane status` → `logs` → diff/commit na worktree → `lane release` → `resume`; mais `queue add/list/start --drain` e `prune`.
 - **Divergências encontradas e corrigidas:** (1) PowerShell: `--max-tier claude=2,antigravity=1` sem aspas vira dois argumentos (`too many arguments`): README e guia agora usam aspas. (2) `doctor` falhava com `spawn EINVAL` para CLI instalada como shim `.cmd` (as chamadas reais já funcionavam): `versaoDoBinario` agora usa `buildCommand`; teste `test/unit/doctor-shim.test.ts` (falha no código anterior). (3) A mensagem de tarefa estacionada dizia "Libere-a", mas `lane release` NÃO limpa a worktree suja (D10): agora manda commitar ou descartar; teste `test/unit/mensagens-run.test.ts`. (4) Guias antigos davam a entender que `lane release` era necessário depois de um `done`: a pista já fica livre; o que bloqueia a próxima tarefa é worktree suja. (5) A guarda cruzada e a checagem de branch são opt-in (`access.crossLaneGuard`, `laneBranches`) e o `init`/exemplo não as ligavam: agora ligam; `07-seguranca.md` informa. (6) Em PowerShell 5.1, `type summary.md` mostra acentos quebrados (UTF-8 sem BOM): a doc usa `Get-Content -Encoding utf8`.
 - **Não executado nesta validação:** `npm link` (altera o ambiente global; a forma está documentada) e execução da pista Antigravity via CLI falsa (o `agy` recebe o prompt por argumento e shims `.cmd` recusam quebras de linha; a pista Antigravity é coberta pelos testes de integração, que chamam o `fake-agy` direto).
+
+## Atualização da Escada de Modelos (7 Níveis)
+
+- **Nova ordem de escalada (tiers 1 a 7):**
+  1. Claude Code — Claude Haiku 5.5 (`claude-haiku-5-5`)
+  2. Antigravity — Gemini 3.8 Flash (`gemini-3.8-flash`, esforço low/high; classificador)
+  3. Antigravity — Claude Sonnet 5.5 (`claude-sonnet-5-5`, fallback de cota para Claude Code)
+  4. Antigravity — Gemini 4 Hydrogen (`gemini-4-hydrogen`, esforço medium/high)
+  5. Claude Code — Claude Sonnet 5.5 (`claude-sonnet-5-5`)
+  6. Antigravity — Gemini 4 Argon (`gemini-4-argon`, esforço medium/high)
+  7. Claude Code — Claude Opus 5.5 (`claude-opus-5-5`)
+- **Impactos e ajustes de código:**
+  - `config/defaults.json`: escada padrão atualizada para os 7 tiers.
+  - `src/config/schema.ts` e `src/config/semantic.ts`: intervalo de tier expandido para 1 a 7 e validação semântica atualizada para exatamente 7 degraus.
+  - `src/core/classifier.ts`: schema e prompt do classificador atualizados para 7 tiers.
+  - `src/core/run.ts`, `src/cli/commands/run.ts`, `queue.ts` e `classify.ts`: validações de `--tier` e `--max-tier` ampliadas para 1–7.
+  - Testes unitários e de integração (`router.test.ts`, `pipeline.test.ts`, `config-validation.test.ts`, etc.) e documentações (`README.md`, `00`, `01`, `02`, `06`, `08`) totalmente atualizados e validados.

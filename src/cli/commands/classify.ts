@@ -10,7 +10,7 @@ export function registerClassify(program: Command): void {
     .description('Apenas classifica uma tarefa e imprime o JSON (usa o classificador real)')
     .argument('<descricao>', 'descrição da tarefa')
     .option('--workspace <dir>', 'pasta do workspace (padrão: diretório atual)')
-    .option('--tier <n>', 'força o tier (1 a 6), sem chamar o classificador')
+    .option('--tier <n>', 'força o tier (1 a 7), sem chamar o classificador')
     .action(async (descricao: string, opts: { workspace?: string; tier?: string }) => {
       let cfg;
       try {
@@ -25,8 +25,8 @@ export function registerClassify(program: Command): void {
       }
 
       const tierForcado = opts.tier === undefined ? undefined : Number(opts.tier);
-      if (tierForcado !== undefined && !(Number.isInteger(tierForcado) && tierForcado >= 1 && tierForcado <= 6)) {
-        process.stderr.write('--tier deve ser um inteiro de 1 a 6\n');
+      if (tierForcado !== undefined && !(Number.isInteger(tierForcado) && tierForcado >= 1 && tierForcado <= 7)) {
+        process.stderr.write('--tier deve ser um inteiro de 1 a 7\n');
         process.exitCode = 1;
         return;
       }
